@@ -66,9 +66,9 @@ max_workers = 0           # limite de paralelismo do executor (0 = número de CP
 at = "sprint"             # "sprint" (padrão): os testes unitários rodam uma vez, no fim da sprint, depois da revisão final
 
 [tests.app]               # ADR-003
-fast = "npm --prefix app run test -- --run && cargo test --manifest-path app/src-tauri/Cargo.toml"
-focused = "npm --prefix app run test -- --run {filter}"
-build = "npm --prefix app run build && cargo check --manifest-path app/src-tauri/Cargo.toml"
+fast = "npm run test -- --run && cargo test --manifest-path src-tauri/Cargo.toml"
+focused = "npm run test -- --run {filter}"
+build = "npm run build && cargo check --manifest-path src-tauri/Cargo.toml"
 # Uma subtabela por repositório (id de [[repos]]). Ex.:
 # [tests.backend]
 # fast = "<testes unitários>"                 # a única suíte: roda uma vez no fim da sprint
