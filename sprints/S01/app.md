@@ -20,7 +20,8 @@ Cria o aplicativo desktop Tauri v2 em `app/`, implementa a janela overlay transp
 | Revisão | completa — define fundação Tauri v2, janela overlay nativa e persistência local |
 | Teste focado | storage |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Inicializar o projeto Tauri v2 + Vite + TypeScript + Biome + Vitest em `app/`, configurando a janela overlay transparente *always-on-top* com *click-through* seletivo e a persistência local em JSON com recuperação segura.
 
@@ -48,7 +49,8 @@ Cria o aplicativo desktop Tauri v2 em `app/`, implementa a janela overlay transp
 | Revisão | auto |
 | Teste focado | focus |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Implementar o ícone e menu da bandeja do sistema em pt-BR com alternância imediata de Modo Foco, seleção rápida de Nível de Caos e encerramento limpo.
 
@@ -76,7 +78,8 @@ Cria o aplicativo desktop Tauri v2 em `app/`, implementa a janela overlay transp
 | Revisão | auto |
 | Teste focado | motion |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Construir a simulação pura de movimento aquático com limites de tela e o renderizador procedural em Canvas 2D do Axolote (espécie padrão da S01).
 
@@ -104,7 +107,8 @@ Cria o aplicativo desktop Tauri v2 em `app/`, implementa a janela overlay transp
 | Revisão | auto |
 | Teste focado | mischief |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Implementar o agendador de travessuras regulado pelo Nível de Caos, emissão de bolhas, balões carentes e detecção de chacoalhar o mouse para chamar o pet.
 
@@ -132,7 +136,8 @@ Cria o aplicativo desktop Tauri v2 em `app/`, implementa a janela overlay transp
 | Revisão | auto |
 | Teste focado | interaction |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Implementar as interações diretas de ponteiro no pet: carinho com corações/brilho, cutucar rápido até ficar "bravinho fofo" e arrastar/soltar pela tela.
 
@@ -144,3 +149,51 @@ Cria o aplicativo desktop Tauri v2 em `app/`, implementa a janela overlay transp
 - Critérios de aceite de `UC-02.03` atendidos.
 - Arraste e soltura mantêm o pet sempre dentro da área visível e retomam o nado suavemente.
 - Testes unitários escritos provando detecção de carinho, janela deslizante de cutucadas (`grumpy_cute`) e fluxo completo de `dragStart`/`dragMove`/`dragEnd`.
+
+---
+
+## S01-AP-06 — Eliminar corrida de escrita em pet-profile.json ao alterar Nível de Caos (correção da revisão final)
+
+| Campo | Valor |
+|---|---|
+| Épico / UC | EP-01 / UC-01.03 |
+| Requisitos | RF-007, RF-010, RNF-002, RNF-005 |
+| ADRs | ADR-001, ADR-003, ADR-004 |
+| Contrato | nenhum |
+| Repositório | app |
+| Depende de | S01-AP-04 |
+| Origem | revisão final |
+| Revisão | auto |
+| Teste focado | storage |
+| Telas | — |
+| Status | feito |
+| Agente | claude |
+
+**Objetivo.** Evitar escrita simultânea concorrente em `pet-profile.json` e `pet-profile.json.tmp` quando o `Nível de Caos` é alterado pelo menu rápido.
+
+**Escopo.** Em `app/src/main.ts` (`appState.subscribe`), ao detectar mudança de `chaosLevel` iniciada no frontend, evitar disparar simultaneamente `trayBridge.setChaosLevel` e `repository.save(profile)` em Tauri (pois `save_pet_profile` já sincroniza o `TrayState` em `app/src-tauri/src/lib.rs`, e `set_chaos_level` já grava no disco via `persist_chaos_level` em `app/src-tauri/src/tray.rs`), mantendo o fallback em `localStorage` no navegador. Adicionalmente, em `app/src-tauri/src/storage.rs`, serializar acessos em `save_profile_at` / `load_or_init_profile_at` (com `Mutex` ou arquivo temporário único) para impedir colisão entre comandos IPC e ações da bandeja.
+
+**Áreas do repositório.** `app/src/main.ts`, `app/src-tauri/src/storage.rs`.
+
+**DONE WHEN**
+- Alterar o `Nível de Caos` pelo menu rápido executa uma única gravação coordenada no runtime Tauri e continua persistindo no `localStorage` no navegador.
+- Gravações concorrentes em `save_profile_at` no backend Rust são serializadas sem colisão de arquivo temporário ou leitura parcial.
+- Teste unitário em `storage.rs` cobrindo escritas concorrentes sem corrupção ou falha.
+
+## S01-AP-07 — Alcançar o cursor ao chamar o Axolote (triggerSummon e PetMotionEngine) (correção da suíte completa)
+
+| Campo | Valor |
+|---|---|
+| Repositório | app |
+| Depende de | S01-AP-06 |
+| Revisão | auto |
+| Teste focado | src/core/mischief/__tests__/mischief.test.ts |
+| Origem | suíte completa do fim da trilha app (18/12/2026) |
+| Status | feito |
+| Agente | claude |
+
+**Objetivo.** Garantir que, ao acionar MischiefScheduler.triggerSummon e aplicar o alvo no PetMotionEngine, o Axolote chegue próximo ao cursor (distância < 90 px) mesmo em longas distâncias (~900 px) e com ChaosLevel calm, ajustando duração/velocidade ou transição de summon para que stateRemainingSec não expire antes da chegada.
+
+**DONE WHEN**
+- O teste `summons the pet rapidly near the cursor even when ChaosLevel is calm` em `src/core/mischief/__tests__/mischief.test.ts:355` passa isolado e na suíte completa.
+- Toda a suíte Vitest (`npm --prefix app run test -- --run`) passa (49/49) sem regressões.

@@ -1,6 +1,6 @@
 # Sprint S01 — Overlay transparente, bandeja e Axolote vivo na tela
 
-> **Status:** em execução · **Épicos:** EP-01, EP-02 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
+> **Status:** fechada (18/12/2026) · **Épicos:** EP-01, EP-02 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
 
 ## Objetivo
 Entregar o fluxo principal do **tomagotchi-2027** funcionando de ponta a ponta: o **Axolote** nadando suavemente em uma janela transparente *always-on-top* com *click-through* seletivo, controlado pela bandeja do sistema com Modo Foco, persistência local segura, travessuras configuráveis por Nível de Caos, gesto de chamar chacoalhando o mouse, carinho, cutucar ("bravinho fofo") e arrastar/soltar pela tela.
@@ -62,3 +62,10 @@ Validada com `readiness.py --sprint S01`.
 ### Pendências e pontos para a S02
 - Planejamento/aprovação da [Sprint S02](../S02/README.md) cobrindo o restante de `EP-02` (`UC-02.04` petiscos, `UC-02.05` bolhas estouráveis, `UC-02.06` pousar na janela ativa) e `EP-03` (`UC-03.01` Arraia e Água-viva, `UC-03.02` personalização e autostart).
 - Validação em campo no Windows 10/11 (instalador `.exe`/`.msi`) e Linux X11/XWayland, além do alinhamento das perguntas abertas `PC-001`–`PC-004` com o cliente.
+
+## Testes da sprint
+| Repositório | Suíte | Resultado |
+|---|---|---|
+| app | fast | OK Vitest: 50/50 passaram (7 arquivos); cargo test: 14/14 passaram (0 falhas) |
+
+Sem prova automática: 15 item(ns) ([lista](nao-provado.md)). O que conferir à mão: [roteiro de teste](roteiro-de-teste.md).

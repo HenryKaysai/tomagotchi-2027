@@ -20,7 +20,8 @@ Prepara as convenções de desenvolvimento em `app/README.md` e fecha a sprint S
 | Revisão | auto |
 | Teste focado | — |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Registrar em `app/README.md` e `CLAUDE.md` a estrutura de pastas esperada para o projeto Tauri v2 e os comandos de build, lint e testes unitários.
 
@@ -47,7 +48,8 @@ Prepara as convenções de desenvolvimento em `app/README.md` e fecha a sprint S
 | Revisão | auto |
 | Teste focado | — |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Consolidar o fechamento documental da Sprint S01 após a entrega da trilha `app`.
 
