@@ -22,9 +22,9 @@
 ## 3. Casos de uso (visão geral)
 | ID | Caso de uso | Ator | Requisitos | Repositórios | Status |
 |---|---|---|---|---|---|
-| UC-02.01 | Nadar de forma autônoma respeitando limites da tela | Usuário do PC | RF-003, RNF-001, RNF-003 | app | pendente |
-| UC-02.02 | Incomodar o usuário conforme o Nível de Caos e responder ao chamar com o mouse | Usuário do PC | RF-004, RF-007, RF-014, RN-01, RN-02, RN-03 | app | pendente |
-| UC-02.03 | Fazer carinho, cutucar e arrastar o pet pela tela | Usuário do PC | RF-005, RF-015, RN-01 | app | pendente |
+| UC-02.01 | Nadar de forma autônoma respeitando limites da tela | Usuário do PC | RF-003, RNF-001, RNF-003 | app | feito |
+| UC-02.02 | Incomodar o usuário conforme o Nível de Caos e responder ao chamar com o mouse | Usuário do PC | RF-004, RF-007, RF-014, RN-01, RN-02, RN-03 | app | feito |
+| UC-02.03 | Fazer carinho, cutucar e arrastar o pet pela tela | Usuário do PC | RF-005, RF-015, RN-01 | app | feito |
 | UC-02.04 | Soltar petisco e alimentar o pet | Usuário do PC | RF-006, RN-01, RN-06 | app | pendente |
 | UC-02.05 | Estourar bolhas soltas pelo pet na tela | Usuário do PC | RF-013, RN-01, RN-02 | app | pendente |
 | UC-02.06 | Pousar e espiar sobre o topo da janela ativa | Usuário do PC | RF-016, RN-02, RN-03 | app | pendente |
