@@ -134,6 +134,11 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 - **Detecção de chamar com o mouse (`app/src/core/mischief/mouseShakeDetector.ts`):** `MouseShakeDetector` identifica reversões rápidas do ponteiro dentro da janela temporal (filtrando movimentos lineares, curvos ou micro-tremores) e dispara `summoned` mesmo em `calm`, recebendo coordenadas globais do cursor via `"overlay://cursor-moved"` (`app/src-tauri/src/overlay.rs`) quando a janela está em *click-through*.
 - **Efeitos visuais (`app/src/core/mischief/bubbles.ts`, `app/src/render/effects.ts`):** partículas de bolhas (`BubbleParticle`) que sobem com oscilação suave e balãozinho carente em pt-BR (`NeedyBubbleState`) posicionado sobre o pet dentro da área visível.
 
+## Interações diretas de ponteiro (S01-AP-05)
+
+- **Controlador de interações (`app/src/core/interaction/petInteractionController.ts`):** `PetInteractionController` diferencia carinho (clique suave ou movimento contínuo sobre a hitbox → estado `petted` com expressão `happy`), cutucada repetida (4+ cliques em janela deslizante de 2 s → estado `grumpy_cute` com bochechas infladas e retorno suave ao normal) e arraste (`dragStart`, `dragMove`, `dragEnd` com bloqueio interativo durante o arraste, *clamp* dentro da área visível e retomada suave do nado via `PetMotionEngine.resumeSwimming`).
+- **Partículas e poses (`app/src/core/interaction/particles.ts`, `app/src/render/particles.ts`, `app/src/render/axolotl.ts`):** `renderInteractionParticles` desenha corações e brilhos em Canvas 2D durante o carinho, enquanto `renderAxolotl` exibe bochechas infladas em `grumpy_cute` e pose de segurado/balançando durante `isDragging`.
+
 ## Convenções do projeto
 
 - **Idioma ([ADR-002](../decisions/ADR-002-organizacao-do-repositorio.md), [ADR-004](../decisions/ADR-004-qualidade-e-ferramentas.md)):** identificadores, arquivos de código, campos JSON, rotas/comandos e comentários técnicos em inglês (`en`); textos exibidos ao usuário e documentação em português do Brasil (`pt-BR`).

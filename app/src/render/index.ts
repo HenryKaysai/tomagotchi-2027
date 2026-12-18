@@ -14,4 +14,5 @@ export {
   type ViewportSize,
 } from "./canvasLoop.ts";
 export { renderBubbles, renderNeedySpeechBubble } from "./effects.ts";
+export { renderInteractionParticles } from "./particles.ts";
 export { ChaosQuickMenu, type ChaosQuickMenuCallbacks } from "./quickMenu.ts";

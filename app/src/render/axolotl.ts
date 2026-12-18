@@ -8,6 +8,8 @@ export interface AxolotlRenderOptions {
   timeSeconds?: number | undefined;
   expression?: AxolotlExpression | undefined;
   scale?: number | undefined;
+  isDragging?: boolean | undefined;
+  grumpyIntensity?: number | undefined;
 }
 
 interface AxolotlPalette {
@@ -270,16 +272,39 @@ function drawFace(
   state: PetMotionState,
   expression: AxolotlExpression,
   timeSeconds: number,
+  grumpyIntensity: number,
 ): void {
   const blinkCycle = timeSeconds % 4.2;
   const isBlinking = blinkCycle > 4.04;
   const isCurious = expression === "curious" || state.state === "edge_peek";
+  const puffAmount = expression === "grumpy_cute" ? clamp(grumpyIntensity, 0, 1) : 0;
 
-  // Rosy cheeks
+  if (puffAmount > 0.02) {
+    const puffPulse = 1 + Math.sin(timeSeconds * 9.5) * 0.06 * puffAmount;
+    const rightCheekR = (4.2 + puffAmount * 3.1) * puffPulse;
+    const leftCheekR = (3.6 + puffAmount * 2.8) * puffPulse;
+
+    // Puffed cheeks protruding slightly outward
+    ctx.fillStyle = palette.body;
+    ctx.strokeStyle = palette.outline;
+    ctx.lineWidth = 1.4;
+
+    ctx.beginPath();
+    ctx.arc(32.5, 4.4, rightCheekR, -Math.PI * 0.45, Math.PI * 0.58);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(14.5, 4.6, leftCheekR, Math.PI * 0.42, Math.PI * 1.45);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Rosy cheeks (larger and warmer when puffed in grumpy_cute)
   ctx.fillStyle = palette.cheek;
   ctx.beginPath();
-  ctx.ellipse(29.5, 4.2, 4.2, 2.5, 0, 0, Math.PI * 2);
-  ctx.ellipse(16.2, 4.5, 3.6, 2.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(30.2, 4.2, 4.2 + puffAmount * 2.4, 2.5 + puffAmount * 1.9, 0, 0, Math.PI * 2);
+  ctx.ellipse(16.0, 4.5, 3.6 + puffAmount * 2.1, 2.2 + puffAmount * 1.7, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const eyePositions: ReadonlyArray<{ x: number; y: number; r: number }> = [
@@ -363,46 +388,63 @@ export function renderAxolotl(
   const timeSeconds = options.timeSeconds ?? state.phase * 0.25;
   const scale = options.scale ?? 1;
   const expression = options.expression ?? "neutral";
-  const speedRatio = clamp(state.speed / 110, 0, 1);
+  const isDragging = options.isDragging ?? false;
+  const grumpyIntensity = options.grumpyIntensity ?? (expression === "grumpy_cute" ? 1 : 0);
+  const speedRatio = isDragging ? 0.55 : clamp(state.speed / 110, 0, 1);
 
-  const bobAmplitude = state.state === "floating" ? 2.6 : 1.3;
-  const bobOffset = Math.sin(state.phase * 0.9) * bobAmplitude;
+  const bobAmplitude = isDragging ? 1.4 : state.state === "floating" ? 2.6 : 1.3;
+  const bobOffset = isDragging
+    ? Math.sin(timeSeconds * 7.5) * bobAmplitude
+    : Math.sin(state.phase * 0.9) * bobAmplitude;
 
   const facingSign = state.facing >= 0 ? 1 : -1;
   const facingScaleX = facingSign * Math.max(0.22, Math.abs(state.facing));
+  const dragSway = isDragging ? Math.sin(timeSeconds * 8.2) * 0.14 : 0;
+  const motionPhase = isDragging ? timeSeconds * 7.2 : state.phase;
 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(state.x, state.y + bobOffset);
   ctx.scale(facingScaleX * scale, scale);
-  ctx.rotate(state.tilt);
+  ctx.rotate(state.tilt + dragSway);
 
   // Subtle ambient shadow for contrast over light/dark wallpapers
   ctx.beginPath();
-  ctx.ellipse(-2, 18, 30, 7, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+  ctx.ellipse(
+    -2,
+    isDragging ? 25 : 18,
+    isDragging ? 22 : 30,
+    isDragging ? 5 : 7,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  ctx.fillStyle = isDragging ? "rgba(15, 23, 42, 0.09)" : "rgba(15, 23, 42, 0.14)";
   ctx.fill();
 
-  const paddleSwing = Math.sin(state.phase * 1.45) * (0.1 + speedRatio * 0.26);
+  const paddleSwing = isDragging
+    ? Math.sin(timeSeconds * 11) * 0.34
+    : Math.sin(motionPhase * 1.45) * (0.1 + speedRatio * 0.26);
+  const limbHangOffset = isDragging ? 0.28 : 0;
 
   // Far-side limbs and gills (behind body)
-  drawLimb(ctx, palette, -6, 10, -paddleSwing * 0.8 + 0.15, palette.bodyShade);
-  drawLimb(ctx, palette, 13, 10, paddleSwing * 0.8 - 0.1, palette.bodyShade);
-  drawGillCluster(ctx, palette, 15, -4, state.phase + 0.4, speedRatio, 1, 0.82);
+  drawLimb(ctx, palette, -6, 10, -paddleSwing * 0.8 + 0.15 + limbHangOffset, palette.bodyShade);
+  drawLimb(ctx, palette, 13, 10, paddleSwing * 0.8 - 0.1 - limbHangOffset, palette.bodyShade);
+  drawGillCluster(ctx, palette, 15, -4, motionPhase + 0.4, speedRatio, 1, 0.82);
 
   // Animated sinuous tail
-  drawSinuousTail(ctx, palette, state.phase, speedRatio);
+  drawSinuousTail(ctx, palette, motionPhase, speedRatio);
 
   // Torso and head
   drawBodyAndHead(ctx, palette);
 
   // Near-side limbs and gills (in front)
-  drawLimb(ctx, palette, -9, 10.5, paddleSwing + 0.2, palette.body);
-  drawLimb(ctx, palette, 10.5, 11, -paddleSwing - 0.08, palette.body);
-  drawGillCluster(ctx, palette, 12.5, -3.5, state.phase, speedRatio, 1, 1);
+  drawLimb(ctx, palette, -9, 10.5, paddleSwing + 0.2 + limbHangOffset, palette.body);
+  drawLimb(ctx, palette, 10.5, 11, -paddleSwing - 0.08 - limbHangOffset, palette.body);
+  drawGillCluster(ctx, palette, 12.5, -3.5, motionPhase, speedRatio, 1, 1);
 
   // Expressive face
-  drawFace(ctx, palette, state, expression, timeSeconds);
+  drawFace(ctx, palette, state, expression, timeSeconds, grumpyIntensity);
 
   ctx.restore();
 }

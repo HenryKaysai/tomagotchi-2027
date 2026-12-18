@@ -251,6 +251,19 @@ export class PetMotionEngine {
     this.clampOutwardVelocity();
   }
 
+  resumeSwimming(position?: MotionPoint): PetMotionState {
+    if (position) {
+      const clamped = clampPointToUsableBounds(position, this.usableBounds);
+      this.x = clamped.x;
+      this.y = clamped.y;
+    }
+    this.vx = 0;
+    this.vy = 0;
+    this.consecutiveSwims = 0;
+    this.enterState("swimming");
+    return this.getState();
+  }
+
   setTarget(
     target: MotionPoint | null,
     nextState?: PetMotionBehaviorState,

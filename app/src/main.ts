@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  type InteractionParticle,
+  PetInteractionController,
+  type PetInteractionResult,
+  stepInteractionParticles,
+} from "./core/interaction/index.ts";
+import {
   type BubbleParticle,
   createNeedyBubbleState,
   type MischiefEvent,
@@ -32,6 +38,7 @@ import {
   PetCanvasLoop,
   renderAxolotl,
   renderBubbles,
+  renderInteractionParticles,
   renderNeedySpeechBubble,
   resizeHiDpiCanvas,
 } from "./render/index.ts";
@@ -46,6 +53,7 @@ interface OverlayApp {
   motionEngine: PetMotionEngine;
   mischiefScheduler: MischiefScheduler;
   shakeDetector: MouseShakeDetector;
+  interactionController: PetInteractionController;
   updateLoop: UpdateLoopCoordinator;
   canvasLoop: PetCanvasLoop;
 }
@@ -108,15 +116,21 @@ async function bootstrap(): Promise<OverlayApp | null> {
     chaosLevel: appState.getChaosLevel(),
   });
   const shakeDetector = new MouseShakeDetector();
+  const interactionController = new PetInteractionController({
+    hitboxPadding: HITBOX_PADDING,
+  });
 
   let elapsedSeconds = 0;
   let lastSyncedHitbox: HitboxRect | null = null;
   let latestCursor: MotionPoint | null = null;
   let bubbles: BubbleParticle[] = [];
+  let interactionParticles: InteractionParticle[] = [];
   let needyBubble: NeedyBubbleState | null = null;
   let activeExpression: AxolotlExpression = "neutral";
   let expressionRemainingMs = 0;
   let persistedChaosLevel: ChaosLevel = profile.chaosLevel;
+  let quickMenuOpen = false;
+  let interactiveLocked = false;
 
   const applyMischiefEvent = (event: MischiefEvent): void => {
     if (event.target && event.motionState) {
@@ -141,6 +155,61 @@ async function bootstrap(): Promise<OverlayApp | null> {
     expressionRemainingMs = event.durationMs;
   };
 
+  const syncHitbox = async (hitbox: HitboxRect, force = false): Promise<void> => {
+    clickThrough.setHitboxes([hitbox]);
+    if (force || hitboxMovedEnough(hitbox, lastSyncedHitbox)) {
+      lastSyncedHitbox = { ...hitbox };
+      await overlayBridge.updateHitboxes([hitbox]);
+    }
+  };
+
+  const syncInteractiveLock = (): void => {
+    const shouldLock = quickMenuOpen || interactionController.isDragging();
+    if (shouldLock === interactiveLocked) {
+      return;
+    }
+    interactiveLocked = shouldLock;
+    const lockEval = clickThrough.setLockedInteractive(shouldLock);
+    void overlayBridge.setInteractiveLock(shouldLock);
+    if (lockEval.changed) {
+      void overlayBridge.setIgnoreCursorEvents(lockEval.ignoreCursor);
+    }
+  };
+
+  const applyInteractionResult = (result: PetInteractionResult): void => {
+    if (result.spawnedParticles.length > 0) {
+      interactionParticles = [...interactionParticles, ...result.spawnedParticles].slice(-40);
+    }
+
+    if (result.event === null) {
+      return;
+    }
+
+    mischiefScheduler.notifyUserInteraction();
+    needyBubble = null;
+
+    if (result.event === "dragStart" || result.event === "dragMove") {
+      syncInteractiveLock();
+      if (result.position) {
+        motionEngine.setPosition(result.position.x, result.position.y);
+        void syncHitbox(motionEngine.getHitbox(), result.event === "dragStart");
+      }
+      return;
+    }
+
+    if (result.event === "dragEnd") {
+      motionEngine.resumeSwimming(result.position ?? undefined);
+      syncInteractiveLock();
+      void syncHitbox(motionEngine.getHitbox(), true);
+      return;
+    }
+
+    if (result.event === "poke" && result.state === "grumpy_cute") {
+      activeExpression = "neutral";
+      expressionRemainingMs = 0;
+    }
+  };
+
   const quickMenu = new ChaosQuickMenu({
     onSelectChaosLevel: (chaosLevel) => {
       mischiefScheduler.notifyUserInteraction();
@@ -152,21 +221,10 @@ async function bootstrap(): Promise<OverlayApp | null> {
       void trayBridge.setFocusMode(appState.isFocusMode());
     },
     onVisibilityChange: (open) => {
-      const lockEval = clickThrough.setLockedInteractive(open);
-      void overlayBridge.setInteractiveLock(open);
-      if (lockEval.changed) {
-        void overlayBridge.setIgnoreCursorEvents(lockEval.ignoreCursor);
-      }
+      quickMenuOpen = open;
+      syncInteractiveLock();
     },
   });
-
-  const syncHitbox = async (hitbox: HitboxRect, force = false): Promise<void> => {
-    clickThrough.setHitboxes([hitbox]);
-    if (force || hitboxMovedEnough(hitbox, lastSyncedHitbox)) {
-      lastSyncedHitbox = { ...hitbox };
-      await overlayBridge.updateHitboxes([hitbox]);
-    }
-  };
 
   const clearScene = (): void => {
     ctx.clearRect(0, 0, viewport.width, viewport.height);
@@ -174,6 +232,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
 
   const updateLoop = new UpdateLoopCoordinator(appState, {
     onSchedulerTick: ({ deltaMs }) => {
+      interactionController.step(deltaMs);
+      interactionParticles = stepInteractionParticles(interactionParticles, deltaMs);
       bubbles = stepBubbles(bubbles, deltaMs);
       needyBubble = stepNeedyBubble(needyBubble, deltaMs);
 
@@ -184,21 +244,28 @@ async function bootstrap(): Promise<OverlayApp | null> {
         }
       }
 
+      const isDragging = interactionController.isDragging();
       const event = mischiefScheduler.step({
         deltaMs,
         cursor: latestCursor,
         petPosition: motionEngine.getState(),
         bounds: motionEngine.getUsableBounds(),
+        paused: isDragging,
       });
-      if (event) {
+      if (event && !isDragging) {
         applyMischiefEvent(event);
       }
     },
     onAnimationTick: ({ deltaMs, visibilityAlpha }) => {
       elapsedSeconds += deltaMs / 1000;
-      const motionState = motionEngine.step(deltaMs);
+      const isDragging = interactionController.isDragging();
+      const motionState = isDragging ? motionEngine.getState() : motionEngine.step(deltaMs);
       const hitbox = motionEngine.getHitbox();
       void syncHitbox(hitbox);
+
+      const effectiveExpression = interactionController.isActive()
+        ? interactionController.getExpression()
+        : activeExpression;
 
       clearScene();
       renderBubbles(ctx, bubbles, visibilityAlpha);
@@ -206,12 +273,18 @@ async function bootstrap(): Promise<OverlayApp | null> {
         colorVariant: profile.colorVariant,
         visibilityAlpha,
         timeSeconds: elapsedSeconds,
-        expression: activeExpression,
+        expression: effectiveExpression,
+        isDragging,
+        grumpyIntensity: interactionController.getGrumpyIntensity(),
       });
+      renderInteractionParticles(ctx, interactionParticles, visibilityAlpha);
       renderNeedySpeechBubble(ctx, motionState, needyBubble, viewport, visibilityAlpha);
     },
     onFocusModeIdle: () => {
+      interactionController.reset();
+      interactionParticles = [];
       quickMenu.close();
+      syncInteractiveLock();
       clearScene();
     },
   });
@@ -243,11 +316,14 @@ async function bootstrap(): Promise<OverlayApp | null> {
 
     if (snapshot.focusMode) {
       bubbles = [];
+      interactionParticles = [];
       needyBubble = null;
       activeExpression = "neutral";
       expressionRemainingMs = 0;
+      interactionController.reset();
       shakeDetector.reset();
       quickMenu.close();
+      syncInteractiveLock();
       canvasLoop.stop();
       canvasLoop.clear();
     } else {
@@ -311,13 +387,93 @@ async function bootstrap(): Promise<OverlayApp | null> {
     appState.setChaosLevel(chaosLevel);
   });
 
+  canvas.addEventListener("pointerdown", (event) => {
+    if (appState.isFocusMode() || quickMenuOpen || event.button !== 0) {
+      return;
+    }
+
+    const point = { x: event.clientX, y: event.clientY };
+    const hitbox = motionEngine.getHitbox();
+    if (!isPointInAnyHitbox(point, [hitbox], HITBOX_PADDING)) {
+      return;
+    }
+
+    if (typeof canvas.setPointerCapture === "function") {
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if synthetic/untracked pointer cannot be captured.
+      }
+    }
+
+    const result = interactionController.pointerDown({
+      point,
+      timestampMs: performance.now(),
+      hitbox,
+      bounds: motionEngine.getUsableBounds(),
+      button: event.button,
+    });
+    applyInteractionResult(result);
+  });
+
   window.addEventListener("pointermove", (event) => {
     const point = { x: event.clientX, y: event.clientY };
+    const now = performance.now();
     const evaluation = clickThrough.evaluateCursor(point);
     if (evaluation.changed) {
       void overlayBridge.setIgnoreCursorEvents(evaluation.ignoreCursor);
     }
-    handleCursorSample(point, performance.now());
+    handleCursorSample(point, now);
+
+    if (appState.isFocusMode()) {
+      return;
+    }
+    if (interactionController.isDragging() || (!quickMenuOpen && event.target === canvas)) {
+      const result = interactionController.pointerMove({
+        point,
+        timestampMs: now,
+        hitbox: motionEngine.getHitbox(),
+        bounds: motionEngine.getUsableBounds(),
+      });
+      applyInteractionResult(result);
+    }
+  });
+
+  window.addEventListener("pointerup", (event) => {
+    if (appState.isFocusMode()) {
+      return;
+    }
+    const result = interactionController.pointerUp({
+      point: { x: event.clientX, y: event.clientY },
+      timestampMs: performance.now(),
+      hitbox: motionEngine.getHitbox(),
+      bounds: motionEngine.getUsableBounds(),
+      button: event.button,
+    });
+    applyInteractionResult(result);
+
+    if (
+      typeof canvas.hasPointerCapture === "function" &&
+      typeof canvas.releasePointerCapture === "function"
+    ) {
+      try {
+        if (canvas.hasPointerCapture(event.pointerId)) {
+          canvas.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore pointer capture release failures.
+      }
+    }
+  });
+
+  window.addEventListener("pointercancel", () => {
+    const wasDragging = interactionController.isDragging();
+    interactionController.pointerCancel();
+    if (wasDragging) {
+      motionEngine.resumeSwimming();
+      syncInteractiveLock();
+      void syncHitbox(motionEngine.getHitbox(), true);
+    }
   });
 
   canvas.addEventListener("contextmenu", (event) => {
@@ -341,6 +497,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     motionEngine,
     mischiefScheduler,
     shakeDetector,
+    interactionController,
     updateLoop,
     canvasLoop,
   };
