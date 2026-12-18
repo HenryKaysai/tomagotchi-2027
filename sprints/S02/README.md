@@ -1,6 +1,6 @@
 # Sprint S02 — Arraia, Água-viva, petiscos, bolhas estouráveis e personalização
 
-> **Status:** planejada · **Épicos:** EP-02, EP-03 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
+> **Status:** aprovada · **Épicos:** EP-02, EP-03 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
 
 ## Objetivo
 Completar o MVP do **tomagotchi-2027** adicionando as outras duas espécies pedidas (**Arraia** e **Água-viva**) com animações procedurais e personalidades exclusivas, alimentação com petiscos, bolhas clicáveis/estouráveis, pousar/espiar no topo da janela ativa e o painel de configurações em pt-BR (espécie, variações de cor, nome, Nível de Caos e iniciar com o sistema).
@@ -12,7 +12,7 @@ Completar o MVP do **tomagotchi-2027** adicionando as outras duas espécies pedi
 | [EP-03](../../epics/EP-03-especies-e-personalizacao/README.md) | UC-03.01, UC-03.02 | RF-002, RF-009, RF-010, RF-011, RF-012, RNF-003, RN-04, RN-06 |
 
 **Fora desta sprint:** Múltiplos pets simultâneos, loja de acessórios, efeitos sonoros complexos e publicação na Microsoft Store (backlog pós-MVP).
-**Correções herdadas:** a verificar no fechamento da S01.
+**Correções herdadas:** nenhuma (`S01` fechada em 18/12/2026 com backlog zerado).
 
 ## Decisões aplicáveis
 ADR-001, ADR-002, ADR-003, ADR-004.
@@ -35,7 +35,7 @@ ADR-001, ADR-002, ADR-003, ADR-004.
 A preencher no fechamento da sprint.
 
 ## Prontidão
-**Resultado:** PASS · **Aprovada em:** pendente (aprovar após fechamento da S01)
+**Resultado:** PASS · **Aprovada em:** 2026-12-18
 Validada com `readiness.py --sprint S02`.
 
 ## Fechamento

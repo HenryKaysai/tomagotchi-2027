@@ -26,7 +26,7 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 
 **Escopo.** Criar `TreatManager` puro (até 3 petiscos simultâneos, queda/flutuação suave na área útil, seleção do petisco mais próximo, estados `chasing_treat` e `eating`). Conectar a ação "Dar petisco" no menu da bandeja e no menu de contexto (clique direito no pet) em pt-BR, e renderizar o petisco e partículas de satisfação no Canvas 2D.
 
-**Áreas do repositório.** `app/src/core/treats/`, `app/src/render/treats.ts`, `app/src-tauri/src/tray.rs`.
+**Áreas do repositório.** `app/src/core/treats/`, `app/src/render/treats.ts`, `app/src/render/quickMenu.ts`, `app/src-tauri/src/tray.rs`.
 
 **DONE WHEN**
 - Critérios de aceite de `UC-02.04` atendidos.
@@ -52,9 +52,9 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 
 **Objetivo.** Tornar as bolhas soltas pelo pet clicáveis e estouráveis sem comprometer o *click-through* das áreas vazias da tela.
 
-**Escopo.** Evoluir `BubbleSystem` puro para gerenciar ciclo de vida (subida suave, remoção ao sair do topo sem vazamento de memória), teste de ponto dentro de círculo para clique e inclusão das bolhas ativas na lista de hitboxes interativas do *click-through*. Ao clicar em uma bolha, disparar partículas de respingo e reação breve de curiosidade/alegria no pet.
+**Escopo.** Evoluir `app/src/core/mischief/bubbles.ts` (ciclo de vida, subida suave, remoção ao sair do topo sem vazamento de memória e teste de ponto dentro de círculo para clique) e incluir as bolhas ativas na lista de hitboxes interativas de `app/src/core/overlay/clickThrough.ts`. Ao clicar em uma bolha, disparar partículas de respingo e reação breve de curiosidade/alegria no pet.
 
-**Áreas do repositório.** `app/src/core/bubbles/`, `app/src/render/bubbles.ts`.
+**Áreas do repositório.** `app/src/core/mischief/bubbles.ts`, `app/src/core/overlay/clickThrough.ts`, `app/src/render/effects.ts`, `app/src/main.ts`.
 
 **DONE WHEN**
 - Critérios de aceite de `UC-02.05` atendidos.
@@ -138,7 +138,7 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 
 **Escopo.** Criar janela secundária leve de configurações aberta pela bandeja ou clique direito no pet, toda em pt-BR: seletor visual das 3 espécies, bolinhas de variação de cor, campo de nome (com fallback para nome padrão da espécie se vazio), seletor de Nível de Caos e toggle "Iniciar com o sistema" integrado ao `tauri-plugin-autostart` (tratando eventual erro de permissão com aviso curto sem travar). Aplicar todas as mudanças em tempo real no overlay e persistir em `PetProfile`.
 
-**Áreas do repositório.** `app/src/settings/`, `app/src-tauri/src/autostart.rs`, `app/src/core/storage/`.
+**Áreas do repositório.** `app/src/settings/`, `app/src-tauri/src/autostart.rs`, `app/src-tauri/src/tray.rs`, `app/src/render/quickMenu.ts`, `app/src/core/storage/`.
 
 **DONE WHEN**
 - Critérios de aceite de `UC-03.02` atendidos.
