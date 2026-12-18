@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Configurações — tomagotchi-2027</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f172a;
+        --card: #1e293b;
+        --card-soft: rgba(255, 255, 255, 0.05);
+        --border: rgba(148, 163, 184, 0.22);
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #f472b6;
+        --accent-soft: rgba(244, 114, 182, 0.18);
+        --danger-bg: rgba(239, 68, 68, 0.14);
+        --danger-border: rgba(248, 113, 113, 0.45);
+        --danger-text: #fecaca;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background: radial-gradient(circle at top right, #1e1b4b 0%, var(--bg) 58%);
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        font-size: 14px;
+        line-height: 1.4;
+      }
+
+      #settings-root {
+        max-width: 440px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="settings-root" aria-label="Configurações do pet"></main>
+    <script type="module" src="/src/settings/main.ts"></script>
+  </body>
+</html>

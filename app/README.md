@@ -22,6 +22,7 @@ app/
 ├── biome.json              # Configuração de lint e formatação TS
 ├── vite.config.ts          # Build e servidor de desenvolvimento Vite
 ├── index.html              # Ponto de entrada do overlay transparente
+├── settings.html           # Ponto de entrada da janela secundária de configurações (S02-AP-05)
 ├── src/                    # Frontend TypeScript + Canvas 2D
 │   ├── core/               # Lógica pura de simulação (sem DOM, Canvas ou API de janela)
 │   │   ├── overlay/        # Click-through seletivo por hitbox e ponte com a janela nativa
@@ -33,14 +34,15 @@ app/
 │   │   ├── species/        # Catálogo das 3 espécies, paletas e física de tentáculos (S02-AP-04)
 │   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar, S01-AP-05)
 │   ├── render/             # Renderização procedural Canvas 2D das 3 espécies, efeitos e menu rápido (S01-AP-03+)
+│   ├── settings/           # Painel leve de configurações em pt-BR, autostart bridge e view (S02-AP-05)
 │   ├── main.ts             # Inicialização do canvas transparente, motor de nado e pontes Tauri/navegador
 │   └── **/__tests__/      # Testes unitários Vitest colocalizados aos módulos
 └── src-tauri/              # Backend nativo Rust (Tauri v2)
     ├── Cargo.toml          # Dependências Tauri v2 e plugins (ex.: tauri-plugin-autostart)
     ├── tauri.conf.json     # Janela overlay transparente, frameless, always-on-top e sem foco automático
-    ├── capabilities/       # Permissões ACL da janela principal (default.json)
+    ├── capabilities/       # Permissões ACL das janelas main (default.json) e settings (settings.json)
     ├── icons/              # Ícones PNG/ICO usados no bundle e janela
-    └── src/                # Janela overlay (overlay.rs), janela ativa (active_window.rs), bandeja (tray.rs), persistência (storage.rs) e comandos (lib.rs)
+    └── src/                # Janela overlay (overlay.rs), janela ativa (active_window.rs), configurações (settings_window.rs), autostart (autostart.rs), bandeja (tray.rs), persistência (storage.rs) e comandos (lib.rs)
 ```
 
 > **Separação entre simulação e renderização ([ADR-003](../decisions/ADR-003-estrategia-de-testes.md)):** toda regra de comportamento, física simplificada, colisões de borda, agendador e serialização fica em `app/src/core/` como funções/classes puras testáveis sem DOM/Canvas; `app/src/render/` apenas consome o estado calculado e desenha no Canvas 2D.
@@ -117,12 +119,12 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Janela overlay (`app/src-tauri/tauri.conf.json`, `src/overlay.rs`):** transparente, sem bordas, `alwaysOnTop`, `skipTaskbar`, `focus: false`, ajustada à `work_area` do monitor principal e com evento `"overlay://bounds-changed"` ao alterar escala/resolução.
 - **Click-through seletivo:** inicia ignorando eventos de cursor (`set_ignore_cursor_events(true)`), monitora a posição global do cursor no backend Rust contra as hitboxes registradas e aceita bloqueio temporário durante arraste (`set_interactive_lock`).
-- **Comandos Tauri expostos:** `load_pet_profile`, `save_pet_profile`, `set_ignore_cursor_events`, `update_hitboxes`, `set_interactive_lock`, `sync_overlay_bounds`, `get_active_window_rect`, `get_app_state`, `set_focus_mode`, `set_chaos_level`.
-- **Persistência local (`pet-profile.json` em `app_data_dir`):** schema `PetProfile` (`species`, `colorVariant`, `name`, `chaosLevel`, `autostart`, `version`) com valores padrão (`axolotl`, `pink`, `"Axolote"`, `normal`, `false`, `1`), acesso serializado por `Mutex` + arquivo temporário único em `src-tauri/src/storage.rs` e recuperação automática diante de JSON ausente ou corrompido.
+- **Comandos Tauri expostos:** `load_pet_profile`, `save_pet_profile`, `set_ignore_cursor_events`, `update_hitboxes`, `set_interactive_lock`, `sync_overlay_bounds`, `get_active_window_rect`, `get_app_state`, `set_focus_mode`, `set_chaos_level`, `get_autostart_enabled`, `set_autostart_enabled`, `open_settings_window`.
+- **Persistência local (`pet-profile.json` em `app_data_dir`):** schema `PetProfile` (`species`, `colorVariant`, `name`, `chaosLevel`, `autostart`, `version`) com valores padrão (`axolotl`, `pink`, `"Axolote"`, `normal`, `false`, `1`), fallback por espécie para nome/cor vazios, acesso serializado por `Mutex` + arquivo temporário único em `src-tauri/src/storage.rs` e recuperação automática diante de JSON ausente ou corrompido.
 
 ## Bandeja do sistema e Modo Foco (S01-AP-02)
 
-- **Menu nativo em pt-BR (`app/src-tauri/src/tray.rs`):** `TrayIcon` com `"Modo Foco (pausar)"`, submenu `"Nível de Caos"` (`"Calmo"`, `"Normal"`, `"Travesso"`), `"Configurações"` (desabilitado como placeholder para a S02) e `"Sair"` (persiste o perfil atual antes de encerrar o processo).
+- **Menu nativo em pt-BR (`app/src-tauri/src/tray.rs`):** `TrayIcon` com `"Dar petisco"`, `"Modo Foco (pausar)"`, submenu `"Nível de Caos"` (`"Calmo"`, `"Normal"`, `"Travesso"`), `"Configurações"` (abre ou foca a janela secundária de configurações) e `"Sair"` (persiste o perfil atual antes de encerrar o processo), além de tooltip dinâmico com o nome do pet.
 - **Eventos e sincronização (`app/src/core/state/`):** `"tray://focus-mode-changed"` e `"tray://chaos-level-changed"` mantêm `AppStateController` e `UpdateLoopCoordinator` sincronizados com a bandeja. Em Modo Foco, o pet desaparece imediatamente, o loop de animação/agendador pausa e a janela libera cliques em toda a tela; ao desativar, o pet retoma suavemente.
 
 ## Motor de nado autônomo e renderização do Axolote (S01-AP-03)
@@ -160,6 +162,11 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Catálogo puro e unicidade (`app/src/core/species/catalog.ts`, `app/src/core/species/tentacleChain.ts`):** `SpeciesCatalog` reúne as definições de **Axolote** (`pink`, `lavender`, `golden`, `mint`), **Arraia** (`ocean`, `coral`, `midnight`) e **Água-viva** (`bioluminescent`, `amethyst`, `rose`), garante exatamente 1 pet ativo por vez (`RN-04`), aplica fallback seguro para a cor padrão ao trocar para uma espécie sem a variação anterior (`UC-03.01`) e orquestra os comportamentos exclusivos (`yawn`/`edge_cling`, `broad_glide`/`pirouette`/`rapid_spin`, `bell_pulse`/`bioluminescent_pulse`/`mini_shock`). `TentacleChainSimulation` calcula a física de cadeia/molas dos tentáculos da Água-viva sem depender de DOM/Canvas.
 - **Renderizadores procedurais (`app/src/render/axolotl.ts`, `app/src/render/stingray.ts`, `app/src/render/jellyfish.ts`, `app/src/render/petRenderer.ts`):** `renderPet` despacha em tempo real para o renderizador da espécie ativa mantendo a posição na tela, aplicando bocejo e apoio nas bordas no Axolote, ondulação das asas, planar amplo e pirueta/giro rápido na Arraia, e cúpula pulsante, bioluminescência intensa ao toque e arcos de "choquinho" ao cutucar na Água-viva.
+
+## Painel de configurações em pt-BR e autostart (S02-AP-05)
+
+- **Janela secundária leve (`app/settings.html`, `app/src/settings/`, `app/src-tauri/src/settings_window.rs`, `app/src-tauri/capabilities/settings.json`):** aberta pelo item `"Configurações"` da bandeja ou `"Configurações..."` do menu rápido de clique direito, com prévia animada, seletor visual das 3 espécies, bolinhas de variação de cor, campo de nome (com fallback automático para o nome padrão da espécie se vazio), seletor de Nível de Caos e switch `"Iniciar com o sistema"`.
+- **Sincronização em tempo real e autostart (`app/src-tauri/src/autostart.rs`, `app/src-tauri/src/lib.rs`, `app/src/settings/settingsController.ts`):** alterações são gravadas em uma única chamada IPC (`save_pet_profile`) e propagadas ao overlay via evento `"profile://updated"` (ou `BroadcastChannel` no navegador), atualizando o tooltip da bandeja e os balões ocasionais com o nome do pet. O plugin `tauri-plugin-autostart` é encapsulado pelos comandos `get_autostart_enabled` e `set_autostart_enabled`, exibindo aviso curto em pt-BR sem travar quando o SO recusa permissão.
 
 ## Convenções do projeto
 

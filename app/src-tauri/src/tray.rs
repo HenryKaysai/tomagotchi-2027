@@ -35,7 +35,7 @@ pub enum TrayAction {
     FeedTreat,
     ToggleFocusMode,
     SetChaosLevel(ChaosLevel),
-    OpenSettingsPlaceholder,
+    OpenSettings,
     Quit,
 }
 
@@ -48,7 +48,7 @@ impl TrayAction {
             MENU_ID_CHAOS_CALM => Some(Self::SetChaosLevel(ChaosLevel::Calm)),
             MENU_ID_CHAOS_NORMAL => Some(Self::SetChaosLevel(ChaosLevel::Normal)),
             MENU_ID_CHAOS_MISCHIEVOUS => Some(Self::SetChaosLevel(ChaosLevel::Mischievous)),
-            MENU_ID_SETTINGS => Some(Self::OpenSettingsPlaceholder),
+            MENU_ID_SETTINGS => Some(Self::OpenSettings),
             MENU_ID_QUIT => Some(Self::Quit),
             _ => None,
         }
@@ -86,7 +86,7 @@ impl Default for TrayRuntimeState {
         Self {
             focus_mode: false,
             chaos_level: ChaosLevel::Normal,
-            settings_enabled: false,
+            settings_enabled: true,
         }
     }
 }
@@ -97,7 +97,7 @@ impl TrayRuntimeState {
         Self {
             focus_mode: false,
             chaos_level,
-            settings_enabled: false,
+            settings_enabled: true,
         }
     }
 
@@ -161,6 +161,22 @@ impl<R: Runtime> TrayMenuHandles<R> {
         let _ = self.chaos_calm.set_checked(calm);
         let _ = self.chaos_normal.set_checked(normal);
         let _ = self.chaos_mischievous.set_checked(mischievous);
+    }
+}
+
+#[must_use]
+pub fn format_tray_tooltip(pet_name: &str) -> String {
+    let trimmed = pet_name.trim();
+    if trimmed.is_empty() {
+        TRAY_TOOLTIP.to_string()
+    } else {
+        format!("{TRAY_TOOLTIP} — {trimmed}")
+    }
+}
+
+pub fn update_tray_tooltip<R: Runtime>(app: &AppHandle<R>, pet_name: &str) {
+    if let Some(tray) = app.tray_by_id(TRAY_ICON_ID) {
+        let _ = tray.set_tooltip(Some(format_tray_tooltip(pet_name)));
     }
 }
 
@@ -310,8 +326,8 @@ fn handle_tray_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
         TrayAction::SetChaosLevel(level) => {
             let _ = apply_chaos_level(app, level, true);
         }
-        TrayAction::OpenSettingsPlaceholder => {
-            // Settings panel is scheduled for S02.
+        TrayAction::OpenSettings => {
+            let _ = crate::settings_window::open_or_focus_settings_window(app);
         }
         TrayAction::Quit => {
             persist_state_on_quit(app);
@@ -320,7 +336,11 @@ fn handle_tray_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
     }
 }
 
-pub fn setup_tray<R: Runtime>(app: &App<R>, initial_chaos: ChaosLevel) -> tauri::Result<()> {
+pub fn setup_tray<R: Runtime>(
+    app: &App<R>,
+    initial_chaos: ChaosLevel,
+    initial_pet_name: &str,
+) -> tauri::Result<()> {
     let initial_state = TrayRuntimeState::new(initial_chaos);
     let (calm_checked, normal_checked, mischievous_checked) = initial_state.chaos_check_states();
 
@@ -402,7 +422,7 @@ pub fn setup_tray<R: Runtime>(app: &App<R>, initial_chaos: ChaosLevel) -> tauri:
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ICON_ID)
         .menu(&menu)
-        .tooltip(TRAY_TOOLTIP)
+        .tooltip(format_tray_tooltip(initial_pet_name))
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| {
             if let Some(action) = TrayAction::from_menu_id(event.id().as_ref()) {
@@ -465,17 +485,24 @@ mod tests {
         );
         assert_eq!(
             TrayAction::from_menu_id(MENU_ID_SETTINGS),
-            Some(TrayAction::OpenSettingsPlaceholder)
+            Some(TrayAction::OpenSettings)
         );
         assert_eq!(TrayAction::from_menu_id(MENU_ID_QUIT), Some(TrayAction::Quit));
         assert_eq!(TrayAction::from_menu_id("unknown.item"), None);
     }
 
     #[test]
+    fn formats_tray_tooltip_with_pet_name() {
+        assert_eq!(format_tray_tooltip(""), "tomagotchi-2027");
+        assert_eq!(format_tray_tooltip("   "), "tomagotchi-2027");
+        assert_eq!(format_tray_tooltip("Pipoca"), "tomagotchi-2027 — Pipoca");
+    }
+
+    #[test]
     fn toggles_focus_mode_and_chaos_level_check_states() {
         let mut state = TrayRuntimeState::new(ChaosLevel::Normal);
         assert!(!state.focus_mode);
-        assert!(!state.settings_enabled);
+        assert!(state.settings_enabled);
         assert_eq!(state.chaos_check_states(), (false, true, false));
 
         assert!(state.toggle_focus_mode());

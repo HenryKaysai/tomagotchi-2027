@@ -1,22 +1,31 @@
 pub mod active_window;
+pub mod autostart;
 pub mod overlay;
+pub mod settings_window;
 pub mod storage;
 pub mod tray;
 
 use crate::active_window::{query_active_window_rect, ActiveWindowRect};
-
+use crate::autostart::{
+    apply_autostart_preference, read_autostart_status, AutostartStatusResult,
+    AutostartUpdateResult, TauriAutostartBackend,
+};
 use crate::overlay::{
     configure_overlay_window, spawn_cursor_tracker, sync_window_to_primary_work_area, HitboxRect,
     OverlayState, WorkAreaBounds,
 };
+use crate::settings_window::open_or_focus_settings_window;
 use crate::storage::{
     load_or_init_profile_at, profile_file_path, save_profile_at, ChaosLevel, PetProfile,
 };
 use crate::tray::{
-    apply_chaos_level, apply_focus_mode, setup_tray, TrayAppStateDto, TrayState,
+    apply_chaos_level, apply_focus_mode, setup_tray, update_tray_tooltip, TrayAppStateDto,
+    TrayState,
 };
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager, State, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
+
+pub const EVENT_PROFILE_UPDATED: &str = "profile://updated";
 
 fn resolve_profile_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
@@ -40,7 +49,29 @@ fn save_pet_profile(app: AppHandle, profile: PetProfile) -> Result<PetProfile, S
     if app.try_state::<TrayState>().is_some() {
         let _ = apply_chaos_level(&app, saved.chaos_level, false);
     }
+    update_tray_tooltip(&app, &saved.name);
+    let _ = app.emit(EVENT_PROFILE_UPDATED, &saved);
     Ok(saved)
+}
+
+#[tauri::command]
+fn get_autostart_enabled(app: AppHandle) -> AutostartStatusResult {
+    let fallback = resolve_profile_path(&app)
+        .map(|path| load_or_init_profile_at(&path).profile.autostart)
+        .unwrap_or(false);
+    let backend = TauriAutostartBackend::new(&app);
+    read_autostart_status(&backend, fallback)
+}
+
+#[tauri::command]
+fn set_autostart_enabled(app: AppHandle, enabled: bool) -> AutostartUpdateResult {
+    let backend = TauriAutostartBackend::new(&app);
+    apply_autostart_preference(&backend, enabled)
+}
+
+#[tauri::command]
+fn open_settings_window(app: AppHandle) -> Result<(), String> {
+    open_or_focus_settings_window(&app)
 }
 
 #[tauri::command]
@@ -190,7 +221,10 @@ pub fn run() {
             get_active_window_rect,
             get_app_state,
             set_focus_mode,
-            set_chaos_level
+            set_chaos_level,
+            get_autostart_enabled,
+            set_autostart_enabled,
+            open_settings_window
         ])
         .setup(|app| {
             let initial_profile = if let Ok(path) = resolve_profile_path(app.handle()) {
@@ -199,7 +233,7 @@ pub fn run() {
                 PetProfile::default()
             };
 
-            setup_tray(app, initial_profile.chaos_level)?;
+            setup_tray(app, initial_profile.chaos_level, &initial_profile.name)?;
 
             if let Some(window) = app.get_webview_window("main") {
                 let state = app.state::<OverlayState>();
@@ -210,8 +244,8 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
-                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+            if window.label() == "main" && matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
+                if let Some(webview) = window.app_handle().get_webview_window("main") {
                     let state = window.app_handle().state::<OverlayState>();
                     let _ = sync_window_to_primary_work_area(&webview, &state);
                 }

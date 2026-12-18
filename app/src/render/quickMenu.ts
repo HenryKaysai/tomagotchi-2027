@@ -4,6 +4,7 @@ export interface ChaosQuickMenuCallbacks {
   onFeedTreat?: (() => void) | undefined;
   onSelectChaosLevel: (level: ChaosLevel) => void;
   onToggleFocusMode: () => void;
+  onOpenSettings?: (() => void) | undefined;
   onVisibilityChange?: ((open: boolean) => void) | undefined;
 }
 
@@ -88,6 +89,20 @@ export class ChaosQuickMenu {
       this.close();
     });
     this.container.appendChild(focusButton);
+
+    const settingsDivider = document.createElement("div");
+    Object.assign(settingsDivider.style, {
+      height: "1px",
+      margin: "6px 4px",
+      background: "rgba(255, 255, 255, 0.14)",
+    });
+    this.container.appendChild(settingsDivider);
+
+    const settingsButton = this.createMenuButton("Configurações...", () => {
+      this.callbacks.onOpenSettings?.();
+      this.close();
+    });
+    this.container.appendChild(settingsButton);
 
     document.body.appendChild(this.container);
     this.bindGlobalDismissHandlers();

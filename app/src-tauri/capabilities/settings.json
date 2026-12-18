@@ -1,0 +1,8 @@
+{
+  "identifier": "settings",
+  "description": "Capability for the lightweight pet settings window",
+  "windows": ["settings"],
+  "permissions": [
+    "core:default"
+  ]
+}

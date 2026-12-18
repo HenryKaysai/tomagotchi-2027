@@ -1,0 +1,188 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  createDefaultPetProfile,
+  MAX_TEXT_FIELD_LENGTH,
+  MemoryProfileTransport,
+  normalizePetName,
+  type PetProfile,
+  ProfileRepository,
+} from "../../core/storage/index.ts";
+import {
+  type AutostartBridge,
+  BrowserFallbackAutostartBridge,
+  SettingsPanelController,
+  TauriAutostartBridge,
+} from "../index.ts";
+
+describe("pet name validation and normalization", () => {
+  it("falls back to the active species default name when empty or whitespace", () => {
+    expect(normalizePetName("", "axolotl")).toEqual({ name: "Axolote", usedDefault: true });
+    expect(normalizePetName("   \t ", "stingray")).toEqual({ name: "Arraia", usedDefault: true });
+    expect(normalizePetName("  ", "jellyfish")).toEqual({
+      name: "Água-viva",
+      usedDefault: true,
+    });
+  });
+
+  it("trims whitespace and truncates names exceeding the maximum length", () => {
+    expect(normalizePetName("  Pipoca  ", "axolotl")).toEqual({
+      name: "Pipoca",
+      usedDefault: false,
+    });
+
+    const tooLong = `  ${"B".repeat(MAX_TEXT_FIELD_LENGTH + 10)}  `;
+    const normalized = normalizePetName(tooLong, "stingray");
+    expect(normalized.usedDefault).toBe(false);
+    expect(normalized.name).toHaveLength(MAX_TEXT_FIELD_LENGTH);
+  });
+});
+
+describe("SettingsPanelController", () => {
+  it("loads profile, syncs autostart status, and persists species, color, name and chaos updates", async () => {
+    const repo = new ProfileRepository(new MemoryProfileTransport());
+    const autostart = new BrowserFallbackAutostartBridge(false);
+    const controller = new SettingsPanelController({
+      profileStore: repo,
+      autostartBridge: autostart,
+    });
+
+    const initial = await controller.initialize();
+    expect(initial.initialized).toBe(true);
+    expect(initial.profile).toEqual(createDefaultPetProfile());
+
+    // Switching species from default Axolote adopts Arraia default name and valid color
+    await controller.selectSpecies("stingray");
+    expect(controller.getSnapshot().profile.species).toBe("stingray");
+    expect(controller.getSnapshot().profile.colorVariant).toBe("ocean");
+    expect(controller.getSnapshot().profile.name).toBe("Arraia");
+
+    // Selecting a valid color variant persists immediately
+    await controller.selectColorVariant("coral");
+    expect(controller.getSnapshot().profile.colorVariant).toBe("coral");
+
+    // Saving a custom name preserves it even when switching species later
+    const customNameOutcome = await controller.updateName("  Estrela  ");
+    expect(customNameOutcome.usedDefault).toBe(false);
+    expect(customNameOutcome.profile.name).toBe("Estrela");
+
+    await controller.selectSpecies("jellyfish");
+    expect(controller.getSnapshot().profile.species).toBe("jellyfish");
+    expect(controller.getSnapshot().profile.colorVariant).toBe("bioluminescent");
+    expect(controller.getSnapshot().profile.name).toBe("Estrela");
+
+    // Clearing the name applies the active species default ("Água-viva")
+    const emptyNameOutcome = await controller.updateName("   ");
+    expect(emptyNameOutcome.usedDefault).toBe(true);
+    expect(emptyNameOutcome.profile.name).toBe("Água-viva");
+
+    // Changing chaos level and enabling autostart persists everything
+    await controller.selectChaosLevel("mischievous");
+    await controller.toggleAutostart(true);
+
+    const reloaded = await repo.load();
+    expect(reloaded.recovered).toBe(false);
+    expect(reloaded.profile).toEqual({
+      species: "jellyfish",
+      colorVariant: "bioluminescent",
+      name: "Água-viva",
+      chaosLevel: "mischievous",
+      autostart: true,
+      version: 1,
+    });
+  });
+
+  it("handles autostart OS permission denial with a friendly pt-BR error and keeps autostart unchecked", async () => {
+    const repo = new ProfileRepository(new MemoryProfileTransport());
+    const failingAutostart: AutostartBridge = {
+      async getEnabled() {
+        return { enabled: false, errorMessage: null };
+      },
+      async setEnabled() {
+        return {
+          enabled: false,
+          errorMessage:
+            "Não foi possível ativar o início automático: permissão negada pelo sistema.",
+        };
+      },
+    };
+
+    const controller = new SettingsPanelController({
+      profileStore: repo,
+      autostartBridge: failingAutostart,
+    });
+    await controller.initialize();
+
+    const snapshot = await controller.toggleAutostart(true);
+    expect(snapshot.profile.autostart).toBe(false);
+    expect(snapshot.autostartError).toBe(
+      "Não foi possível ativar o início automático: permissão negada pelo sistema.",
+    );
+
+    // Other preferences still work normally without freezing the panel
+    await controller.selectColorVariant("lavender");
+    expect(controller.getSnapshot().profile.colorVariant).toBe("lavender");
+
+    const reloaded = await repo.load();
+    expect(reloaded.profile.autostart).toBe(false);
+    expect(reloaded.profile.colorVariant).toBe("lavender");
+  });
+
+  it("applies external profile updates without firing redundant saves", async () => {
+    const saveSpy = vi.fn(async (profile: PetProfile) => profile);
+    const controller = new SettingsPanelController({
+      profileStore: {
+        load: async () => ({ profile: createDefaultPetProfile(), recovered: false }),
+        save: saveSpy,
+      },
+      autostartBridge: new BrowserFallbackAutostartBridge(false),
+    });
+
+    await controller.initialize();
+    controller.applyExternalProfile({
+      species: "stingray",
+      colorVariant: "midnight",
+      name: "Manta",
+      chaosLevel: "calm",
+      autostart: true,
+      version: 1,
+    });
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().profile).toEqual({
+      species: "stingray",
+      colorVariant: "midnight",
+      name: "Manta",
+      chaosLevel: "calm",
+      autostart: true,
+      version: 1,
+    });
+  });
+});
+
+describe("TauriAutostartBridge", () => {
+  it("delegates to IPC commands and falls back safely to pt-BR error when invoke rejects", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    const okInvoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+      calls.push({ command, args });
+      if (command === "get_autostart_enabled") {
+        return { enabled: true, errorMessage: null } as T;
+      }
+      return { enabled: Boolean(args?.enabled), errorMessage: null } as T;
+    };
+
+    const bridge = new TauriAutostartBridge(okInvoke);
+    expect(await bridge.getEnabled()).toEqual({ enabled: true, errorMessage: null });
+    expect(await bridge.setEnabled(false)).toEqual({ enabled: false, errorMessage: null });
+    expect(calls).toEqual([
+      { command: "get_autostart_enabled", args: undefined },
+      { command: "set_autostart_enabled", args: { enabled: false } },
+    ]);
+
+    const failingBridge = new TauriAutostartBridge(async () => {
+      throw new Error("IPC error");
+    });
+    const failedToggle = await failingBridge.setEnabled(true);
+    expect(failedToggle.enabled).toBe(false);
+    expect(failedToggle.errorMessage).toContain("Não foi possível configurar o início automático");
+  });
+});

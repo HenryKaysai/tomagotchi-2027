@@ -117,4 +117,35 @@ describe("ChaosLevelSyncCoordinator", () => {
     expect(reloaded.profile.chaosLevel).toBe("calm");
     expect((await trayBridge.getAppState()).chaosLevel).toBe("calm");
   });
+
+  it("keeps full external profile updates without firing redundant saves", async () => {
+    const saveSpy = vi.fn(async (profile: PetProfile) => profile);
+    const initialProfile = createDefaultPetProfile();
+    const appState = new AppStateController({ chaosLevel: initialProfile.chaosLevel });
+    const coordinator = new ChaosLevelSyncCoordinator({
+      initialProfile,
+      tauriRuntime: true,
+      repository: { save: saveSpy },
+      trayBridge: { setChaosLevel: async (level) => level },
+    });
+
+    appState.subscribe((snapshot) => {
+      coordinator.syncFromAppState(snapshot.chaosLevel);
+    });
+
+    coordinator.markExternalProfile({
+      species: "stingray",
+      colorVariant: "coral",
+      name: "Maré",
+      chaosLevel: "mischievous",
+      autostart: true,
+      version: 1,
+    });
+    appState.setChaosLevel("mischievous");
+    await Promise.resolve();
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(coordinator.getProfile().name).toBe("Maré");
+    expect(coordinator.getProfile().species).toBe("stingray");
+  });
 });

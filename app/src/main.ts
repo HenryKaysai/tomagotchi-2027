@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   type InteractionParticle,
   PetInteractionController,
@@ -249,7 +250,10 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
 
     if (event.speechText) {
-      needyBubble = createNeedyBubbleState(event.speechText, event.durationMs);
+      const displayName = profile.name.trim();
+      const speechText =
+        displayName.length > 0 ? `${displayName}: ${event.speechText}` : event.speechText;
+      needyBubble = createNeedyBubbleState(speechText, event.durationMs);
     }
 
     if (event.kind === "edge_peek" || event.kind === "window_perch") {
@@ -349,6 +353,14 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
   };
 
+  const openSettingsPanel = async (): Promise<void> => {
+    if (isTauriRuntime()) {
+      await invoke("open_settings_window");
+      return;
+    }
+    window.open("/settings.html", "tomagotchi-settings", "width=460,height=660");
+  };
+
   const quickMenu = new ChaosQuickMenu({
     onFeedTreat: () => {
       spawnTreatFromUserAction();
@@ -361,6 +373,9 @@ async function bootstrap(): Promise<OverlayApp | null> {
     onToggleFocusMode: () => {
       appState.toggleFocusMode();
       void trayBridge.setFocusMode(appState.isFocusMode());
+    },
+    onOpenSettings: () => {
+      void openSettingsPanel();
     },
     onVisibilityChange: (open) => {
       quickMenuOpen = open;
@@ -788,6 +803,47 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
     return result;
   };
+
+  const applyExternalProfile = (nextProfile: PetProfile): void => {
+    const prevSpecies = speciesCatalog.getActiveSpecies();
+    const prevColor = speciesCatalog.getActiveColorVariant();
+
+    if (nextProfile.species !== prevSpecies) {
+      setSpecies(nextProfile.species, nextProfile.colorVariant);
+    } else if (nextProfile.colorVariant !== prevColor) {
+      speciesCatalog.setColorVariant(nextProfile.colorVariant);
+      if (!appState.isFocusMode()) {
+        canvasLoop.renderSingleFrame(0);
+      }
+    }
+
+    profile = {
+      ...nextProfile,
+      species: speciesCatalog.getActiveSpecies(),
+      colorVariant: speciesCatalog.getActiveColorVariant(),
+    };
+    chaosSync.markExternalProfile(profile);
+    appState.setChaosLevel(profile.chaosLevel);
+  };
+
+  if (isTauriRuntime()) {
+    await listen<PetProfile>("profile://updated", (event) => {
+      applyExternalProfile(event.payload);
+    });
+  } else if (typeof BroadcastChannel !== "undefined") {
+    const profileChannel = new BroadcastChannel("tomagotchi-2027.profile");
+    profileChannel.addEventListener("message", (event: MessageEvent<unknown>) => {
+      if (
+        typeof event.data === "object" &&
+        event.data !== null &&
+        "type" in event.data &&
+        event.data.type === "profile-updated" &&
+        "profile" in event.data
+      ) {
+        applyExternalProfile(event.data.profile as PetProfile);
+      }
+    });
+  }
 
   return {
     profile,

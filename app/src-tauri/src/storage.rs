@@ -33,6 +33,24 @@ impl PetSpecies {
             _ => None,
         }
     }
+
+    #[must_use]
+    pub const fn default_name(self) -> &'static str {
+        match self {
+            Self::Axolotl => "Axolote",
+            Self::Stingray => "Arraia",
+            Self::Jellyfish => "Água-viva",
+        }
+    }
+
+    #[must_use]
+    pub const fn default_color_variant(self) -> &'static str {
+        match self {
+            Self::Axolotl => "pink",
+            Self::Stingray => "ocean",
+            Self::Jellyfish => "bioluminescent",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,12 +152,13 @@ pub fn validate_profile_value(value: &Value) -> ProfileLoadResult {
         }
     };
 
-    let (color_variant, color_recovered) = sanitize_label(obj.get("colorVariant"), "pink");
+    let (color_variant, color_recovered) =
+        sanitize_label(obj.get("colorVariant"), species.default_color_variant());
     if color_recovered {
         recovered = true;
     }
 
-    let (name, name_recovered) = sanitize_label(obj.get("name"), "Axolote");
+    let (name, name_recovered) = sanitize_label(obj.get("name"), species.default_name());
     if name_recovered {
         recovered = true;
     }
@@ -377,6 +396,37 @@ mod tests {
         assert_eq!(result.profile.chaos_level, ChaosLevel::Normal);
         assert!(!result.profile.autostart);
         assert_eq!(result.profile.version, 1);
+    }
+
+    #[test]
+    fn uses_species_default_name_and_color_when_empty() {
+        let raw_stingray = r#"{
+            "species": "stingray",
+            "colorVariant": "   ",
+            "name": "",
+            "chaosLevel": "calm",
+            "autostart": false,
+            "version": 1
+        }"#;
+        let stingray = parse_or_recover_profile(raw_stingray);
+        assert!(stingray.recovered);
+        assert_eq!(stingray.profile.species, PetSpecies::Stingray);
+        assert_eq!(stingray.profile.color_variant, "ocean");
+        assert_eq!(stingray.profile.name, "Arraia");
+
+        let raw_jellyfish = r#"{
+            "species": "jellyfish",
+            "colorVariant": "",
+            "name": "   ",
+            "chaosLevel": "normal",
+            "autostart": true,
+            "version": 1
+        }"#;
+        let jellyfish = parse_or_recover_profile(raw_jellyfish);
+        assert!(jellyfish.recovered);
+        assert_eq!(jellyfish.profile.species, PetSpecies::Jellyfish);
+        assert_eq!(jellyfish.profile.color_variant, "bioluminescent");
+        assert_eq!(jellyfish.profile.name, "Água-viva");
     }
 
     #[test]

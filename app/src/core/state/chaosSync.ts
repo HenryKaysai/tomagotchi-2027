@@ -56,6 +56,11 @@ export class ChaosLevelSyncCoordinator {
     }
   }
 
+  markExternalProfile(profile: PetProfile): void {
+    this.profile = { ...profile };
+    this.persistedChaosLevel = profile.chaosLevel;
+  }
+
   syncFromAppState(nextChaosLevel: ChaosLevel): ChaosSyncResult {
     this.profile = { ...this.profile, chaosLevel: nextChaosLevel };
 

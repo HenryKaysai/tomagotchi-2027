@@ -22,6 +22,37 @@ export const MAX_TEXT_FIELD_LENGTH = 32;
 const VALID_SPECIES: ReadonlySet<string> = new Set(["axolotl", "stingray", "jellyfish"]);
 const VALID_CHAOS_LEVELS: ReadonlySet<string> = new Set(["calm", "normal", "mischievous"]);
 
+const SPECIES_PROFILE_DEFAULTS: Readonly<
+  Record<PetSpecies, { name: string; colorVariant: string }>
+> = Object.freeze({
+  axolotl: { name: "Axolote", colorVariant: "pink" },
+  stingray: { name: "Arraia", colorVariant: "ocean" },
+  jellyfish: { name: "Água-viva", colorVariant: "bioluminescent" },
+});
+
+export function getDefaultNameForSpecies(species: PetSpecies): string {
+  return SPECIES_PROFILE_DEFAULTS[species].name;
+}
+
+export function getDefaultColorVariantForSpecies(species: PetSpecies): string {
+  return SPECIES_PROFILE_DEFAULTS[species].colorVariant;
+}
+
+export function normalizePetName(
+  rawName: string,
+  species: PetSpecies,
+): { name: string; usedDefault: boolean } {
+  const fallback = getDefaultNameForSpecies(species);
+  const trimmed = rawName.trim();
+  if (trimmed.length === 0) {
+    return { name: fallback, usedDefault: true };
+  }
+  if (trimmed.length > MAX_TEXT_FIELD_LENGTH) {
+    return { name: trimmed.slice(0, MAX_TEXT_FIELD_LENGTH), usedDefault: false };
+  }
+  return { name: trimmed, usedDefault: false };
+}
+
 export const DEFAULT_PET_PROFILE: Readonly<PetProfile> = Object.freeze({
   species: "axolotl",
   colorVariant: "pink",
@@ -67,12 +98,12 @@ export function validatePetProfile(raw: unknown): ProfileValidationResult {
     recovered = true;
   }
 
-  const colorResult = sanitizeLabel(raw.colorVariant, DEFAULT_PET_PROFILE.colorVariant);
+  const colorResult = sanitizeLabel(raw.colorVariant, getDefaultColorVariantForSpecies(species));
   if (colorResult.recovered) {
     recovered = true;
   }
 
-  const nameResult = sanitizeLabel(raw.name, DEFAULT_PET_PROFILE.name);
+  const nameResult = sanitizeLabel(raw.name, getDefaultNameForSpecies(species));
   if (nameResult.recovered) {
     recovered = true;
   }

@@ -95,6 +95,32 @@ describe("petProfile validation and serialization", () => {
     expect(result.recovered).toBe(true);
     expect(result.profile.name).toHaveLength(MAX_TEXT_FIELD_LENGTH);
   });
+
+  it("uses the active species default name and color when fields are empty", () => {
+    const stingray = validatePetProfile({
+      species: "stingray",
+      colorVariant: " ",
+      name: "",
+      chaosLevel: "normal",
+      autostart: false,
+      version: 1,
+    });
+    expect(stingray.recovered).toBe(true);
+    expect(stingray.profile.name).toBe("Arraia");
+    expect(stingray.profile.colorVariant).toBe("ocean");
+
+    const jellyfish = validatePetProfile({
+      species: "jellyfish",
+      colorVariant: "",
+      name: "   ",
+      chaosLevel: "calm",
+      autostart: true,
+      version: 1,
+    });
+    expect(jellyfish.recovered).toBe(true);
+    expect(jellyfish.profile.name).toBe("Água-viva");
+    expect(jellyfish.profile.colorVariant).toBe("bioluminescent");
+  });
 });
 
 describe("ProfileRepository", () => {
