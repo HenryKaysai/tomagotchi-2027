@@ -20,7 +20,8 @@ Fecha o MVP na conclusão da Sprint S02, documentando o guia de empacotamento/in
 | Revisão | auto |
 | Teste focado | — |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Consolidar o fechamento do MVP na Sprint S02 e documentar o passo a passo de build e instalação no Windows 10/11.
 

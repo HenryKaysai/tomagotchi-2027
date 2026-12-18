@@ -20,7 +20,8 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 | Revisão | auto |
 | Teste focado | treats |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Permitir que o usuário solte petiscos na tela pelo menu de contexto ou bandeja e faça o pet nadar até eles para comer com animação feliz.
 
@@ -48,7 +49,8 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 | Revisão | auto |
 | Teste focado | bubbles |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Tornar as bolhas soltas pelo pet clicáveis e estouráveis sem comprometer o *click-through* das áreas vazias da tela.
 
@@ -76,7 +78,8 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 | Revisão | completa — integra API Win32 de janela ativa e fallback multiplataforma |
 | Teste focado | perch |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Permitir que o pet pouse/espie sobre a borda superior da janela em foco no Windows, com fallback elegante para as bordas da tela quando não aplicável.
 
@@ -104,7 +107,8 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 | Revisão | auto |
 | Teste focado | species |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Entregar o catálogo completo com Axolote, Arraia e Água-viva, cada uma com renderização procedural, variações de cor e comportamento exclusivo.
 
@@ -132,7 +136,8 @@ Estende o aplicativo entregue na S01 com alimentação por petiscos, bolhas clic
 | Revisão | auto |
 | Teste focado | settings |
 | Telas | — |
-| Status | pendente |
+| Status | feito |
+| Agente | claude |
 
 **Objetivo.** Construir a janela leve de configurações em pt-BR para escolher espécie, variação de cor, nome do pet, Nível de Caos e ativar/desativar início automático com o sistema.
 

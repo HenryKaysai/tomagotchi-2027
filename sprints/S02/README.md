@@ -1,6 +1,6 @@
 # Sprint S02 — Arraia, Água-viva, petiscos, bolhas estouráveis e personalização
 
-> **Status:** em execução · **Épicos:** EP-02, EP-03 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
+> **Status:** fechada (18/12/2026) · **Épicos:** EP-02, EP-03 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
 
 ## Objetivo
 Completar o MVP do **tomagotchi-2027** adicionando as outras duas espécies pedidas (**Arraia** e **Água-viva**) com animações procedurais e personalidades exclusivas, alimentação com petiscos, bolhas clicáveis/estouráveis, pousar/espiar no topo da janela ativa e o painel de configurações em pt-BR (espécie, variações de cor, nome, Nível de Caos e iniciar com o sistema).
@@ -59,3 +59,10 @@ Validada com `readiness.py --sprint S02`.
 ### Pendências e pontos pós-MVP
 - Empacotamento e validação em campo no Windows 10/11 (`.exe` NSIS / `.msi`) seguindo o guia em [app/README.md](../../app/README.md), além do alinhamento das perguntas abertas `PC-001`–`PC-004` com o cliente.
 - Itens de severidade BAIXA no [backlog](../backlog.md) (`B-001`, `B-002`) e funcionalidades pós-MVP (múltiplos pets simultâneos, loja de acessórios, efeitos sonoros opcionais e publicação em loja).
+
+## Testes da sprint
+| Repositório | Suíte | Resultado |
+|---|---|---|
+| app | fast | OK Vitest: 83/83 passaram (12 arquivos); cargo test: 23/23 passaram (0 falhas) |
+
+Sem prova automática: 7 item(ns) ([lista](nao-provado.md)). O que conferir à mão: [roteiro de teste](roteiro-de-teste.md).
