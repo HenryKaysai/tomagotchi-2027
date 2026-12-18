@@ -29,6 +29,11 @@ import {
   isTauriRuntime,
 } from "./core/overlay/index.ts";
 import {
+  SpeciesCatalog,
+  type SpeciesSwitchResult,
+  TentacleChainSimulation,
+} from "./core/species/index.ts";
+import {
   AppStateController,
   ChaosLevelSyncCoordinator,
   createTrayBridge,
@@ -37,19 +42,20 @@ import {
 import {
   LocalStorageProfileTransport,
   type PetProfile,
+  type PetSpecies,
   ProfileRepository,
   TauriProfileTransport,
 } from "./core/storage/index.ts";
 import { TreatManager } from "./core/treats/index.ts";
 import {
-  type AxolotlExpression,
   ChaosQuickMenu,
   PetCanvasLoop,
-  renderAxolotl,
+  type PetRenderExpression,
   renderBubbleSplashParticles,
   renderBubbles,
   renderInteractionParticles,
   renderNeedySpeechBubble,
+  renderPet,
   renderTreats,
   resizeHiDpiCanvas,
 } from "./render/index.ts";
@@ -62,6 +68,7 @@ interface OverlayApp {
   profile: PetProfile;
   clickThrough: ClickThroughController;
   appState: AppStateController;
+  speciesCatalog: SpeciesCatalog;
   motionEngine: PetMotionEngine;
   windowPerchPlanner: WindowPerchPlanner;
   mischiefScheduler: MischiefScheduler;
@@ -71,6 +78,7 @@ interface OverlayApp {
   bubbleSystem: BubbleSystem;
   updateLoop: UpdateLoopCoordinator;
   canvasLoop: PetCanvasLoop;
+  setSpecies: (species: PetSpecies, colorVariant?: string) => SpeciesSwitchResult;
 }
 
 function createProfileRepository(): ProfileRepository {
@@ -144,6 +152,18 @@ async function bootstrap(): Promise<OverlayApp | null> {
     bounds: viewport,
     petSize: DEFAULT_PET_SIZE,
   });
+  const speciesCatalog = new SpeciesCatalog({
+    initialSpecies: profile.species,
+    initialColorVariant: profile.colorVariant,
+    initialPosition: motionEngine.getState(),
+  });
+  const tentacleChain = new TentacleChainSimulation();
+  tentacleChain.reset(motionEngine.getState());
+  profile = {
+    ...profile,
+    species: speciesCatalog.getActiveSpecies(),
+    colorVariant: speciesCatalog.getActiveColorVariant(),
+  };
   const windowPerchPlanner = new WindowPerchPlanner({
     petSize: DEFAULT_PET_SIZE,
   });
@@ -167,7 +187,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
   const bubbleSystem = new BubbleSystem();
   let interactionParticles: InteractionParticle[] = [];
   let needyBubble: NeedyBubbleState | null = null;
-  let activeExpression: AxolotlExpression = "neutral";
+  let activeExpression: PetRenderExpression = "neutral";
   let expressionRemainingMs = 0;
   const chaosSync = new ChaosLevelSyncCoordinator({
     initialProfile: profile,
@@ -232,6 +252,10 @@ async function bootstrap(): Promise<OverlayApp | null> {
       needyBubble = createNeedyBubbleState(event.speechText, event.durationMs);
     }
 
+    if (event.kind === "edge_peek" || event.kind === "window_perch") {
+      speciesCatalog.triggerExclusiveBehavior("edge_cling");
+    }
+
     activeExpression = event.expression;
     expressionRemainingMs = event.durationMs;
   };
@@ -288,8 +312,14 @@ async function bootstrap(): Promise<OverlayApp | null> {
       return;
     }
 
+    if (result.event === "pet") {
+      speciesCatalog.triggerExclusiveBehavior("pet");
+      return;
+    }
+
     if (result.event === "poke" && result.state === "grumpy_cute") {
       cancelWindowPerch();
+      speciesCatalog.triggerExclusiveBehavior("poke");
       activeExpression = "neutral";
       expressionRemainingMs = 0;
     }
@@ -414,10 +444,27 @@ async function bootstrap(): Promise<OverlayApp | null> {
       }
 
       const perchActive = windowPerchPlanner.isActive();
+      const motionSnapshot = motionEngine.getState();
+      speciesCatalog.step(deltaMs, {
+        allowAutonomous: !isDragging && !treatsActive && !perchActive,
+        motionState: motionSnapshot.state,
+        position: motionSnapshot,
+      });
+      if (speciesCatalog.getActiveSpecies() === "jellyfish") {
+        const exclusiveParams = speciesCatalog.getExclusiveRenderParams();
+        tentacleChain.step({
+          anchor: motionSnapshot,
+          tilt: motionSnapshot.tilt,
+          pulsePhase: motionSnapshot.phase,
+          shockIntensity: exclusiveParams.shockIntensity,
+          deltaMs,
+        });
+      }
+
       const event = mischiefScheduler.step({
         deltaMs,
         cursor: latestCursor,
-        petPosition: motionEngine.getState(),
+        petPosition: motionSnapshot,
         bounds: motionEngine.getUsableBounds(),
         paused: isDragging || treatsActive || perchActive,
       });
@@ -433,7 +480,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
       void syncHitboxes(hitbox);
 
       const treatState = treatManager.getState();
-      const treatExpression: AxolotlExpression | null =
+      const treatExpression: PetRenderExpression | null =
         treatState === "eating" ? "happy" : treatState === "chasing_treat" ? "curious" : null;
       const isEating = !interactionController.isActive() && treatState === "eating";
       const perchState = windowPerchPlanner.getState();
@@ -447,10 +494,13 @@ async function bootstrap(): Promise<OverlayApp | null> {
         ? interactionController.getExpression()
         : (treatExpression ?? activeExpression);
 
+      const activeSpecies = speciesCatalog.getActiveSpecies();
+      const exclusiveParams = speciesCatalog.getExclusiveRenderParams();
+
       clearScene();
       renderTreats(ctx, treatManager.getTreats(), visibilityAlpha, elapsedSeconds);
-      renderAxolotl(ctx, motionState, {
-        colorVariant: profile.colorVariant,
+      renderPet(ctx, activeSpecies, motionState, {
+        colorVariant: speciesCatalog.getActiveColorVariant(),
         visibilityAlpha,
         timeSeconds: elapsedSeconds,
         expression: effectiveExpression,
@@ -458,6 +508,13 @@ async function bootstrap(): Promise<OverlayApp | null> {
         isEating,
         isPerching,
         grumpyIntensity: interactionController.getGrumpyIntensity(),
+        yawnIntensity: exclusiveParams.yawnIntensity,
+        edgeClingIntensity: exclusiveParams.edgeClingIntensity,
+        spinAngleRad: exclusiveParams.spinAngleRad,
+        glideIntensity: exclusiveParams.glideIntensity,
+        bioluminescenceIntensity: exclusiveParams.bioluminescenceIntensity,
+        shockIntensity: exclusiveParams.shockIntensity,
+        tentacles: activeSpecies === "jellyfish" ? tentacleChain.getStrands() : undefined,
       });
       renderBubbles(ctx, bubbleSystem.getBubbles(), visibilityAlpha);
       renderBubbleSplashParticles(ctx, bubbleSystem.getSplashParticles(), visibilityAlpha);
@@ -467,6 +524,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
     onFocusModeIdle: () => {
       cancelWindowPerch();
       latestActiveWindow = null;
+      speciesCatalog.resetBehavior();
+      tentacleChain.reset(motionEngine.getState());
       interactionController.reset();
       treatManager.clear();
       bubbleSystem.clear();
@@ -500,6 +559,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
     if (snapshot.focusMode) {
       cancelWindowPerch();
       latestActiveWindow = null;
+      speciesCatalog.resetBehavior();
+      tentacleChain.reset(motionEngine.getState());
       bubbleSystem.clear();
       lastSyncedHitboxes = null;
       interactionParticles = [];
@@ -710,10 +771,29 @@ async function bootstrap(): Promise<OverlayApp | null> {
     quickMenu.open(event.clientX, event.clientY, appState.getChaosLevel());
   });
 
+  const setSpecies = (species: PetSpecies, colorVariant?: string): SpeciesSwitchResult => {
+    const result = speciesCatalog.switchSpecies(species, colorVariant, {
+      position: motionEngine.getState(),
+    });
+    if (result.species === "jellyfish") {
+      tentacleChain.reset(motionEngine.getState());
+    }
+    profile = {
+      ...profile,
+      species: result.species,
+      colorVariant: result.colorVariant,
+    };
+    if (!appState.isFocusMode()) {
+      canvasLoop.renderSingleFrame(0);
+    }
+    return result;
+  };
+
   return {
     profile,
     clickThrough,
     appState,
+    speciesCatalog,
     motionEngine,
     windowPerchPlanner,
     mischiefScheduler,
@@ -723,6 +803,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     bubbleSystem,
     updateLoop,
     canvasLoop,
+    setSpecies,
   };
 }
 

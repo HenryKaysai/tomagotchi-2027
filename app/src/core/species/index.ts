@@ -1,0 +1,37 @@
+export {
+  DEFAULT_AUTONOMOUS_EXCLUSIVE_COOLDOWN_MS,
+  getSpeciesDefaultName,
+  getSpeciesDefinition,
+  getSpeciesPalette,
+  hasColorVariant,
+  isValidSpecies,
+  listSpeciesDefinitions,
+  ORDERED_SPECIES,
+  resolveColorVariant,
+  SPECIES_DEFINITIONS,
+  SpeciesCatalog,
+} from "./catalog.ts";
+export {
+  DEFAULT_TENTACLE_NODES_PER_STRAND,
+  DEFAULT_TENTACLE_SEGMENT_LENGTH,
+  DEFAULT_TENTACLE_STRAND_COUNT,
+  TentacleChainSimulation,
+} from "./tentacleChain.ts";
+export type {
+  ActiveExclusiveBehavior,
+  ActiveExclusiveBehaviorKind,
+  ActivePetSlot,
+  ColorVariantUpdateResult,
+  ExclusiveBehaviorTrigger,
+  ExclusiveRenderParams,
+  SpeciesCatalogOptions,
+  SpeciesColorPalette,
+  SpeciesColorVariant,
+  SpeciesDefinition,
+  SpeciesExclusiveBehaviorId,
+  SpeciesStepContext,
+  SpeciesSwitchResult,
+  TentacleChainOptions,
+  TentacleNode,
+  TentacleStrand,
+} from "./types.ts";

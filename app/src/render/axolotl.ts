@@ -1,84 +1,9 @@
 import type { PetMotionState } from "../core/motion/index.ts";
+import { getSpeciesPalette, type SpeciesColorPalette } from "../core/species/index.ts";
+import type { PetRenderExpression, PetRenderOptions } from "./types.ts";
 
-export type AxolotlExpression = "neutral" | "happy" | "curious" | "grumpy_cute";
-
-export interface AxolotlRenderOptions {
-  colorVariant?: string | undefined;
-  visibilityAlpha?: number | undefined;
-  timeSeconds?: number | undefined;
-  expression?: AxolotlExpression | undefined;
-  scale?: number | undefined;
-  isDragging?: boolean | undefined;
-  isEating?: boolean | undefined;
-  isPerching?: boolean | undefined;
-  grumpyIntensity?: number | undefined;
-}
-
-interface AxolotlPalette {
-  body: string;
-  bodyShade: string;
-  belly: string;
-  fin: string;
-  gill: string;
-  gillTip: string;
-  outline: string;
-  cheek: string;
-  eye: string;
-}
-
-const DEFAULT_PALETTE: AxolotlPalette = {
-  body: "#fbcfe8",
-  bodyShade: "#f9a8d4",
-  belly: "#fdf2f8",
-  fin: "rgba(244, 114, 182, 0.52)",
-  gill: "#f472b6",
-  gillTip: "#fb7185",
-  outline: "#9d174d",
-  cheek: "rgba(244, 63, 94, 0.34)",
-  eye: "#1e1b2e",
-};
-
-const PALETTES: Record<string, AxolotlPalette> = {
-  pink: DEFAULT_PALETTE,
-  lavender: {
-    body: "#ddd6fe",
-    bodyShade: "#c4b5fd",
-    belly: "#f5f3ff",
-    fin: "rgba(167, 139, 250, 0.52)",
-    gill: "#a78bfa",
-    gillTip: "#8b5cf6",
-    outline: "#5b21b6",
-    cheek: "rgba(236, 72, 153, 0.28)",
-    eye: "#1e1b2e",
-  },
-  golden: {
-    body: "#fde68a",
-    bodyShade: "#fcd34d",
-    belly: "#fefce8",
-    fin: "rgba(251, 191, 36, 0.52)",
-    gill: "#f59e0b",
-    gillTip: "#f97316",
-    outline: "#92400e",
-    cheek: "rgba(249, 115, 22, 0.3)",
-    eye: "#1e1b2e",
-  },
-  mint: {
-    body: "#a7f3d0",
-    bodyShade: "#6ee7b7",
-    belly: "#ecfdf5",
-    fin: "rgba(52, 211, 153, 0.5)",
-    gill: "#34d399",
-    gillTip: "#10b981",
-    outline: "#065f46",
-    cheek: "rgba(244, 114, 182, 0.32)",
-    eye: "#1e1b2e",
-  },
-};
-
-function resolvePalette(colorVariant?: string): AxolotlPalette {
-  const key = colorVariant?.trim().toLowerCase() ?? "pink";
-  return PALETTES[key] ?? DEFAULT_PALETTE;
-}
+export type AxolotlExpression = PetRenderExpression;
+export type AxolotlRenderOptions = PetRenderOptions;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -86,7 +11,7 @@ function clamp(value: number, min: number, max: number): number {
 
 function drawSinuousTail(
   ctx: CanvasRenderingContext2D,
-  palette: AxolotlPalette,
+  palette: SpeciesColorPalette,
   phase: number,
   speedRatio: number,
 ): void {
@@ -153,7 +78,7 @@ function drawSinuousTail(
 
 function drawLimb(
   ctx: CanvasRenderingContext2D,
-  palette: AxolotlPalette,
+  palette: SpeciesColorPalette,
   x: number,
   y: number,
   angle: number,
@@ -184,18 +109,19 @@ function drawLimb(
 
 function drawGillCluster(
   ctx: CanvasRenderingContext2D,
-  palette: AxolotlPalette,
+  palette: SpeciesColorPalette,
   originX: number,
   originY: number,
   phase: number,
   speedRatio: number,
   flipSign: number,
   alphaScale: number,
+  yawnIntensity: number,
 ): void {
   const stalks: ReadonlyArray<{ angle: number; length: number }> = [
-    { angle: -0.68, length: 15.5 },
-    { angle: -0.15, length: 18 },
-    { angle: 0.42, length: 14.5 },
+    { angle: -0.68, length: 15.5 + yawnIntensity * 2.2 },
+    { angle: -0.15, length: 18 + yawnIntensity * 2.5 },
+    { angle: 0.42, length: 14.5 + yawnIntensity * 2.0 },
   ];
 
   ctx.save();
@@ -205,14 +131,14 @@ function drawGillCluster(
     const stalk = stalks[i];
     if (!stalk) continue;
     const sway = Math.sin(phase * 1.25 + i * 0.85) * (0.14 + speedRatio * 0.12);
-    const angle = stalk.angle + sway;
+    const angle = stalk.angle + sway + yawnIntensity * (i - 1) * 0.14;
 
     ctx.save();
     ctx.translate(originX, originY + (i - 1) * 3.8);
     ctx.rotate(flipSign * angle);
 
     // Feathery gill fringes along the stalk
-    ctx.fillStyle = palette.gillTip;
+    ctx.fillStyle = palette.accentTip;
     for (let f = 1; f <= 3; f++) {
       const fx = -f * (stalk.length * 0.27);
       ctx.beginPath();
@@ -224,7 +150,7 @@ function drawGillCluster(
     // Main gill branch
     ctx.beginPath();
     ctx.roundRect(-stalk.length, -2.4, stalk.length + 2, 4.8, 2.4);
-    ctx.fillStyle = palette.gill;
+    ctx.fillStyle = palette.accent;
     ctx.fill();
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = palette.outline;
@@ -236,7 +162,7 @@ function drawGillCluster(
   ctx.restore();
 }
 
-function drawBodyAndHead(ctx: CanvasRenderingContext2D, palette: AxolotlPalette): void {
+function drawBodyAndHead(ctx: CanvasRenderingContext2D, palette: SpeciesColorPalette): void {
   // Torso capsule
   ctx.beginPath();
   ctx.ellipse(2, 1, 21.5, 14.5, 0, 0, Math.PI * 2);
@@ -270,16 +196,18 @@ function drawBodyAndHead(ctx: CanvasRenderingContext2D, palette: AxolotlPalette)
 
 function drawFace(
   ctx: CanvasRenderingContext2D,
-  palette: AxolotlPalette,
+  palette: SpeciesColorPalette,
   state: PetMotionState,
   expression: AxolotlExpression,
   timeSeconds: number,
   grumpyIntensity: number,
+  yawnIntensity: number,
   isEating: boolean,
   isPerching: boolean,
 ): void {
   const blinkCycle = timeSeconds % 4.2;
   const isBlinking = blinkCycle > 4.04;
+  const isYawning = yawnIntensity > 0.12 && expression !== "grumpy_cute" && !isEating;
   const isCurious = expression === "curious" || state.state === "edge_peek" || isPerching;
   const puffAmount = expression === "grumpy_cute" ? clamp(grumpyIntensity, 0, 1) : 0;
 
@@ -320,7 +248,7 @@ function drawFace(
   const lookOffsetX = 0.55;
 
   for (const eye of eyePositions) {
-    if (isBlinking || expression === "happy" || isEating) {
+    if (isBlinking || expression === "happy" || isEating || isYawning) {
       ctx.beginPath();
       ctx.arc(eye.x, eye.y + 0.8, eye.r, Math.PI * 1.1, Math.PI * 1.9);
       ctx.lineWidth = 1.8;
@@ -382,6 +310,19 @@ function drawFace(
     return;
   }
 
+  if (isYawning) {
+    // Sleepy open oval yawn
+    const open = clamp(yawnIntensity, 0, 1);
+    ctx.beginPath();
+    ctx.ellipse(25.6, 3.9, 2.4 + open * 1.4, 1.8 + open * 3.1, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#fb7185";
+    ctx.fill();
+    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = palette.outline;
+    ctx.stroke();
+    return;
+  }
+
   // Gentle ":3" / happy smile
   ctx.beginPath();
   ctx.arc(23.5, 2.8, 2.2, 0.15, Math.PI - 0.15);
@@ -402,14 +343,16 @@ export function renderAxolotl(
     return;
   }
 
-  const palette = resolvePalette(options.colorVariant);
+  const palette = getSpeciesPalette("axolotl", options.colorVariant);
   const timeSeconds = options.timeSeconds ?? state.phase * 0.25;
   const scale = options.scale ?? 1;
   const expression = options.expression ?? "neutral";
   const isDragging = options.isDragging ?? false;
   const isEating = options.isEating ?? false;
-  const isPerching = (options.isPerching ?? false) && !isDragging;
+  const edgeClingIntensity = clamp(options.edgeClingIntensity ?? 0, 0, 1);
+  const isPerching = ((options.isPerching ?? false) || edgeClingIntensity > 0.15) && !isDragging;
   const grumpyIntensity = options.grumpyIntensity ?? (expression === "grumpy_cute" ? 1 : 0);
+  const yawnIntensity = clamp(options.yawnIntensity ?? 0, 0, 1);
   const speedRatio = isDragging
     ? 0.55
     : isPerching
@@ -424,10 +367,13 @@ export function renderAxolotl(
         ? 2.6
         : 1.3;
   const eatingHop = isEating ? -Math.abs(Math.sin(timeSeconds * 9.5)) * 2.8 : 0;
+  const yawnStretch = yawnIntensity * 1.8;
   const bobOffset =
     (isDragging
       ? Math.sin(timeSeconds * 7.5) * bobAmplitude
-      : Math.sin(state.phase * 0.9) * bobAmplitude) + eatingHop;
+      : Math.sin(state.phase * 0.9) * bobAmplitude) +
+    eatingHop -
+    yawnStretch;
 
   const facingSign = state.facing >= 0 ? 1 : -1;
   const facingScaleX = facingSign * Math.max(0.22, Math.abs(state.facing));
@@ -459,12 +405,12 @@ export function renderAxolotl(
     : isPerching
       ? Math.sin(motionPhase * 1.1) * 0.08
       : Math.sin(motionPhase * 1.45) * (0.1 + speedRatio * 0.26);
-  const limbHangOffset = isDragging ? 0.28 : isPerching ? 0.14 : 0;
+  const limbHangOffset = isDragging ? 0.28 : isPerching ? 0.18 + edgeClingIntensity * 0.16 : 0;
 
   // Far-side limbs and gills (behind body)
   drawLimb(ctx, palette, -6, 10, -paddleSwing * 0.8 + 0.15 + limbHangOffset, palette.bodyShade);
   drawLimb(ctx, palette, 13, 10, paddleSwing * 0.8 - 0.1 - limbHangOffset, palette.bodyShade);
-  drawGillCluster(ctx, palette, 15, -4, motionPhase + 0.4, speedRatio, 1, 0.82);
+  drawGillCluster(ctx, palette, 15, -4, motionPhase + 0.4, speedRatio, 1, 0.82, yawnIntensity);
 
   // Animated sinuous tail
   drawSinuousTail(ctx, palette, motionPhase, speedRatio);
@@ -475,10 +421,20 @@ export function renderAxolotl(
   // Near-side limbs and gills (in front)
   drawLimb(ctx, palette, -9, 10.5, paddleSwing + 0.2 + limbHangOffset, palette.body);
   drawLimb(ctx, palette, 10.5, 11, -paddleSwing - 0.08 - limbHangOffset, palette.body);
-  drawGillCluster(ctx, palette, 12.5, -3.5, motionPhase, speedRatio, 1, 1);
+  drawGillCluster(ctx, palette, 12.5, -3.5, motionPhase, speedRatio, 1, 1, yawnIntensity);
 
   // Expressive face
-  drawFace(ctx, palette, state, expression, timeSeconds, grumpyIntensity, isEating, isPerching);
+  drawFace(
+    ctx,
+    palette,
+    state,
+    expression,
+    timeSeconds,
+    grumpyIntensity,
+    yawnIntensity,
+    isEating,
+    isPerching,
+  );
 
   ctx.restore();
 }

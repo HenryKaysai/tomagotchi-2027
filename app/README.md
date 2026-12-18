@@ -30,8 +30,9 @@ app/
 │   │   ├── motion/         # Motor de nado autônomo, limites da área útil e pouso em janela (S01-AP-03, S02-AP-03)
 │   │   ├── mischief/       # Agendador de travessuras e chacoalhar do mouse (S01-AP-04)
 │   │   ├── treats/         # Sistema de petiscos e alimentação na tela (S02-AP-01)
+│   │   ├── species/        # Catálogo das 3 espécies, paletas e física de tentáculos (S02-AP-04)
 │   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar, S01-AP-05)
-│   ├── render/             # Renderização procedural Canvas 2D do Axolote, efeitos e menu rápido (S01-AP-03+)
+│   ├── render/             # Renderização procedural Canvas 2D das 3 espécies, efeitos e menu rápido (S01-AP-03+)
 │   ├── main.ts             # Inicialização do canvas transparente, motor de nado e pontes Tauri/navegador
 │   └── **/__tests__/      # Testes unitários Vitest colocalizados aos módulos
 └── src-tauri/              # Backend nativo Rust (Tauri v2)
@@ -154,6 +155,11 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Consulta nativa sem roubar foco (`app/src-tauri/src/active_window.rs`, `app/src/core/overlay/overlayBridge.ts`):** comando `get_active_window_rect()` consulta a janela em foco via Win32 (`GetForegroundWindow`, `IsWindowVisible`, `IsIconic`, `IsZoomed` e `GetWindowRect`) no Windows — ignorando a própria janela do pet e convertendo para coordenadas lógicas da área útil — e retorna `None` com segurança em ambientes sem suporte (Linux/Wayland e navegador).
 - **Planejador puro e fallback (`app/src/core/motion/perch.ts`, `app/src/core/mischief/mischiefScheduler.ts`, `app/src/render/axolotl.ts`):** `WindowPerchPlanner` calcula o pouso sobre a borda superior da janela ativa quando há margem visível, faz fallback para a borda superior ou inferior da tela quando maximizada/indisponível e libera o pet suavemente via `PetMotionEngine.resumeSwimming()` se a janela perder foco, se mover ou for maximizada; `renderAxolotl` aplica a pose de espiada olhando para baixo com balanço suave da cauda.
+
+## Catálogo das 3 espécies e personalidades exclusivas (S02-AP-04)
+
+- **Catálogo puro e unicidade (`app/src/core/species/catalog.ts`, `app/src/core/species/tentacleChain.ts`):** `SpeciesCatalog` reúne as definições de **Axolote** (`pink`, `lavender`, `golden`, `mint`), **Arraia** (`ocean`, `coral`, `midnight`) e **Água-viva** (`bioluminescent`, `amethyst`, `rose`), garante exatamente 1 pet ativo por vez (`RN-04`), aplica fallback seguro para a cor padrão ao trocar para uma espécie sem a variação anterior (`UC-03.01`) e orquestra os comportamentos exclusivos (`yawn`/`edge_cling`, `broad_glide`/`pirouette`/`rapid_spin`, `bell_pulse`/`bioluminescent_pulse`/`mini_shock`). `TentacleChainSimulation` calcula a física de cadeia/molas dos tentáculos da Água-viva sem depender de DOM/Canvas.
+- **Renderizadores procedurais (`app/src/render/axolotl.ts`, `app/src/render/stingray.ts`, `app/src/render/jellyfish.ts`, `app/src/render/petRenderer.ts`):** `renderPet` despacha em tempo real para o renderizador da espécie ativa mantendo a posição na tela, aplicando bocejo e apoio nas bordas no Axolote, ondulação das asas, planar amplo e pirueta/giro rápido na Arraia, e cúpula pulsante, bioluminescência intensa ao toque e arcos de "choquinho" ao cutucar na Água-viva.
 
 ## Convenções do projeto
 
