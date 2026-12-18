@@ -817,6 +817,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
       }
     }
 
+    const displayChanged = nextProfile.displayTarget !== profile.displayTarget;
+
     profile = {
       ...nextProfile,
       species: speciesCatalog.getActiveSpecies(),
@@ -824,6 +826,12 @@ async function bootstrap(): Promise<OverlayApp | null> {
     };
     chaosSync.markExternalProfile(profile);
     appState.setChaosLevel(profile.chaosLevel);
+
+    if (displayChanged) {
+      void overlayBridge.syncBounds().then(() => {
+        handleViewportResize();
+      });
+    }
   };
 
   if (isTauriRuntime()) {

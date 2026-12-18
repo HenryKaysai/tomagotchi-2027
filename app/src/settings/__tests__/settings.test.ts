@@ -87,6 +87,8 @@ describe("SettingsPanelController", () => {
       name: "Água-viva",
       chaosLevel: "mischievous",
       autostart: true,
+      displayTarget: "all",
+      alwaysOnTop: true,
       version: 1,
     });
   });
@@ -154,8 +156,49 @@ describe("SettingsPanelController", () => {
       name: "Manta",
       chaosLevel: "calm",
       autostart: true,
+      displayTarget: "all",
+      alwaysOnTop: true,
       version: 1,
     });
+  });
+
+  it("persists displayTarget selection and exposes display options from bridge", async () => {
+    const repo = new ProfileRepository(new MemoryProfileTransport());
+    const controller = new SettingsPanelController({
+      profileStore: repo,
+      autostartBridge: new BrowserFallbackAutostartBridge(false),
+      displayBridge: {
+        async listDisplays() {
+          return [
+            { id: "all", labelPtBr: "Todas as telas", descriptionPtBr: "Área combinada" },
+            { id: "HDMI-A-1", labelPtBr: "Tela 1 · HDMI-A-1", descriptionPtBr: "1920×1080" },
+          ];
+        },
+      },
+    });
+
+    const initial = await controller.initialize();
+    expect(initial.displayOptions).toHaveLength(2);
+    await controller.selectDisplayTarget("HDMI-A-1");
+
+    expect(controller.getSnapshot().profile.displayTarget).toBe("HDMI-A-1");
+    const reloaded = await repo.load();
+    expect(reloaded.profile.displayTarget).toBe("HDMI-A-1");
+  });
+
+  it("persists alwaysOnTop toggle", async () => {
+    const repo = new ProfileRepository(new MemoryProfileTransport());
+    const controller = new SettingsPanelController({
+      profileStore: repo,
+      autostartBridge: new BrowserFallbackAutostartBridge(false),
+    });
+
+    await controller.initialize();
+    expect(controller.getSnapshot().profile.alwaysOnTop).toBe(true);
+    await controller.toggleAlwaysOnTop(false);
+    expect(controller.getSnapshot().profile.alwaysOnTop).toBe(false);
+    const reloaded = await repo.load();
+    expect(reloaded.profile.alwaysOnTop).toBe(false);
   });
 });
 

@@ -8,6 +8,7 @@ import {
 import {
   type ChaosLevel,
   createDefaultPetProfile,
+  DEFAULT_DISPLAY_TARGET,
   normalizePetName,
   type PetProfile,
   type PetSpecies,
@@ -15,6 +16,12 @@ import {
   validatePetProfile,
 } from "../core/storage/petProfile.ts";
 import type { AutostartBridge } from "./autostartBridge.ts";
+import {
+  BrowserFallbackDisplayBridge,
+  DEFAULT_DISPLAY_OPTIONS,
+  type DisplayBridge,
+  type DisplayOption,
+} from "./displayBridge.ts";
 
 export interface SettingsProfileStore {
   load(): Promise<ProfileValidationResult>;
@@ -48,6 +55,7 @@ export const CHAOS_LEVEL_OPTIONS: readonly ChaosLevelOption[] = Object.freeze([
 export interface SettingsSnapshot {
   profile: PetProfile;
   speciesList: readonly SpeciesDefinition[];
+  displayOptions: readonly DisplayOption[];
   autostartError: string | null;
   saving: boolean;
   initialized: boolean;
@@ -65,9 +73,11 @@ const VALID_CHAOS_LEVELS: ReadonlySet<string> = new Set(["calm", "normal", "misc
 export class SettingsPanelController {
   private readonly profileStore: SettingsProfileStore;
   private readonly autostartBridge: AutostartBridge;
+  private readonly displayBridge: DisplayBridge;
   private readonly listeners = new Set<SettingsChangeListener>();
 
   private profile: PetProfile = createDefaultPetProfile();
+  private displayOptions: readonly DisplayOption[] = DEFAULT_DISPLAY_OPTIONS;
   private autostartError: string | null = null;
   private saving = false;
   private initialized = false;
@@ -76,10 +86,12 @@ export class SettingsPanelController {
   constructor(options: {
     profileStore: SettingsProfileStore;
     autostartBridge: AutostartBridge;
+    displayBridge?: DisplayBridge;
     initialProfile?: PetProfile;
   }) {
     this.profileStore = options.profileStore;
     this.autostartBridge = options.autostartBridge;
+    this.displayBridge = options.displayBridge ?? new BrowserFallbackDisplayBridge();
     if (options.initialProfile) {
       this.profile = validatePetProfile(options.initialProfile).profile;
     }
@@ -89,6 +101,7 @@ export class SettingsPanelController {
     return {
       profile: { ...this.profile },
       speciesList: ORDERED_SPECIES,
+      displayOptions: this.displayOptions,
       autostartError: this.autostartError,
       saving: this.saving,
       initialized: this.initialized,
@@ -111,10 +124,14 @@ export class SettingsPanelController {
   }
 
   async initialize(): Promise<SettingsSnapshot> {
-    const loaded = await this.profileStore.load();
+    const [loaded, autostartStatus, displays] = await Promise.all([
+      this.profileStore.load(),
+      this.autostartBridge.getEnabled(),
+      this.displayBridge.listDisplays(),
+    ]);
     this.profile = { ...loaded.profile };
+    this.displayOptions = displays.length > 0 ? displays : DEFAULT_DISPLAY_OPTIONS;
 
-    const autostartStatus = await this.autostartBridge.getEnabled();
     if (autostartStatus.errorMessage !== null) {
       this.autostartError = autostartStatus.errorMessage;
     } else {
@@ -197,6 +214,22 @@ export class SettingsPanelController {
     return this.persistProfile({
       ...this.profile,
       chaosLevel: safeChaos,
+    });
+  }
+
+  async selectDisplayTarget(displayTarget: string): Promise<PetProfile> {
+    const trimmed = displayTarget.trim();
+    const nextTarget = trimmed.length > 0 ? trimmed : DEFAULT_DISPLAY_TARGET;
+    return this.persistProfile({
+      ...this.profile,
+      displayTarget: nextTarget,
+    });
+  }
+
+  async toggleAlwaysOnTop(enabled: boolean): Promise<PetProfile> {
+    return this.persistProfile({
+      ...this.profile,
+      alwaysOnTop: Boolean(enabled),
     });
   }
 

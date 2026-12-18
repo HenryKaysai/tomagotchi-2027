@@ -1,4 +1,4 @@
-use crate::overlay::OverlayState;
+use crate::overlay::{sync_click_through_region, OverlayState};
 use crate::storage::{load_or_init_profile_at, profile_file_path, save_profile_at, ChaosLevel};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -219,11 +219,9 @@ pub fn apply_focus_mode<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result
     };
 
     if let Some(window) = app.get_webview_window("main") {
-        if enabled {
-            let _ = window.set_ignore_cursor_events(true);
-        } else if let Some(ignore) = next_ignore {
-            let _ = window.set_ignore_cursor_events(ignore);
-        }
+        let overlay_state = app.state::<OverlayState>();
+        let fallback = if enabled { Some(true) } else { next_ignore };
+        sync_click_through_region(&window, &overlay_state, fallback);
     }
 
     if changed {

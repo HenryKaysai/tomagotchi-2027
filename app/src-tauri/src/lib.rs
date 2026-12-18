@@ -11,7 +11,8 @@ use crate::autostart::{
     AutostartUpdateResult, TauriAutostartBackend,
 };
 use crate::overlay::{
-    configure_overlay_window, spawn_cursor_tracker, sync_window_to_primary_work_area, HitboxRect,
+    apply_always_on_top, configure_overlay_window, enumerate_display_options, spawn_cursor_tracker,
+    sync_click_through_region, sync_window_to_primary_work_area, DisplayOptionDto, HitboxRect,
     OverlayState, WorkAreaBounds,
 };
 use crate::settings_window::open_or_focus_settings_window;
@@ -49,9 +50,48 @@ fn save_pet_profile(app: AppHandle, profile: PetProfile) -> Result<PetProfile, S
     if app.try_state::<TrayState>().is_some() {
         let _ = apply_chaos_level(&app, saved.chaos_level, false);
     }
+    if let Some(overlay_state) = app.try_state::<OverlayState>() {
+        let (target_changed, on_top_changed) = overlay_state
+            .0
+            .lock()
+            .map(|mut guard| {
+                (
+                    guard.set_display_target(&saved.display_target),
+                    guard.set_always_on_top(saved.always_on_top),
+                )
+            })
+            .unwrap_or((false, false));
+        if target_changed {
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = sync_window_to_primary_work_area(&main_win, &overlay_state);
+            }
+        }
+        if on_top_changed {
+            let handle = app.clone();
+            let always_on_top = saved.always_on_top;
+            let _ = app.run_on_main_thread(move || {
+                if let Some(main_win) = handle.get_webview_window("main") {
+                    let st = handle.state::<OverlayState>();
+                    apply_always_on_top(&main_win, &st, always_on_top);
+                }
+            });
+        }
+    }
     update_tray_tooltip(&app, &saved.name);
     let _ = app.emit(EVENT_PROFILE_UPDATED, &saved);
     Ok(saved)
+}
+
+#[tauri::command]
+fn list_available_displays(app: AppHandle) -> Result<Vec<DisplayOptionDto>, String> {
+    let Some(main_win) = app.get_webview_window("main") else {
+        return Ok(vec![DisplayOptionDto {
+            id: "all".to_string(),
+            label_pt_br: "Todas as telas".to_string(),
+            description_pt_br: "Área total do sistema".to_string(),
+        }]);
+    };
+    enumerate_display_options(&main_win)
 }
 
 #[tauri::command]
@@ -113,9 +153,7 @@ fn set_ignore_cursor_events(
     };
 
     if changed {
-        window
-            .set_ignore_cursor_events(ignore)
-            .map_err(|err| format!("failed to update ignore cursor events: {err}"))?;
+        sync_click_through_region(&window, &state, Some(ignore));
     }
 
     Ok(())
@@ -141,11 +179,7 @@ fn update_hitboxes(
         }
     };
 
-    if let Some(ignore) = next_ignore {
-        window
-            .set_ignore_cursor_events(ignore)
-            .map_err(|err| format!("failed to update click-through after hitbox sync: {err}"))?;
-    }
+    sync_click_through_region(&window, &state, next_ignore);
 
     Ok(())
 }
@@ -164,11 +198,7 @@ fn set_interactive_lock(
         guard.set_locked_interactive(locked)
     };
 
-    if let Some(ignore) = next_ignore {
-        window
-            .set_ignore_cursor_events(ignore)
-            .map_err(|err| format!("failed to update interactive lock: {err}"))?;
-    }
+    sync_click_through_region(&window, &state, next_ignore);
 
     Ok(())
 }
@@ -218,6 +248,7 @@ pub fn run() {
             update_hitboxes,
             set_interactive_lock,
             sync_overlay_bounds,
+            list_available_displays,
             get_active_window_rect,
             get_app_state,
             set_focus_mode,
@@ -237,6 +268,10 @@ pub fn run() {
 
             if let Some(window) = app.get_webview_window("main") {
                 let state = app.state::<OverlayState>();
+                if let Ok(mut guard) = state.0.lock() {
+                    guard.set_display_target(&initial_profile.display_target);
+                    guard.set_always_on_top(initial_profile.always_on_top);
+                }
                 configure_overlay_window(&window, &state)?;
             }
 

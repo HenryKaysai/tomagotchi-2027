@@ -8,7 +8,17 @@ use std::sync::{Mutex, MutexGuard};
 
 pub const CURRENT_PROFILE_VERSION: u32 = 1;
 pub const MAX_TEXT_FIELD_LENGTH: usize = 32;
+pub const MAX_DISPLAY_TARGET_LENGTH: usize = 64;
+pub const DEFAULT_DISPLAY_TARGET: &str = "all";
 pub const PROFILE_FILE_NAME: &str = "pet-profile.json";
+
+fn default_display_target() -> String {
+    DEFAULT_DISPLAY_TARGET.to_string()
+}
+
+const fn default_always_on_top() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +96,10 @@ pub struct PetProfile {
     pub name: String,
     pub chaos_level: ChaosLevel,
     pub autostart: bool,
+    #[serde(default = "default_display_target")]
+    pub display_target: String,
+    #[serde(default = "default_always_on_top")]
+    pub always_on_top: bool,
     pub version: u32,
 }
 
@@ -97,6 +111,8 @@ impl Default for PetProfile {
             name: "Axolote".to_string(),
             chaos_level: ChaosLevel::Normal,
             autostart: false,
+            display_target: default_display_target(),
+            always_on_top: default_always_on_top(),
             version: CURRENT_PROFILE_VERSION,
         }
     }
@@ -185,6 +201,42 @@ pub fn validate_profile_value(value: &Value) -> ProfileLoadResult {
         }
     };
 
+    let display_target = match obj.get("displayTarget") {
+        None => default_display_target(),
+        Some(raw) => match raw.as_str() {
+            Some(text) => {
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    recovered = true;
+                    default_display_target()
+                } else if trimmed.chars().count() > MAX_DISPLAY_TARGET_LENGTH {
+                    recovered = true;
+                    trimmed.chars().take(MAX_DISPLAY_TARGET_LENGTH).collect()
+                } else {
+                    if trimmed != text {
+                        recovered = true;
+                    }
+                    trimmed.to_string()
+                }
+            }
+            None => {
+                recovered = true;
+                default_display_target()
+            }
+        },
+    };
+
+    let always_on_top = match obj.get("alwaysOnTop") {
+        None => default_always_on_top(),
+        Some(raw) => match raw.as_bool() {
+            Some(flag) => flag,
+            None => {
+                recovered = true;
+                default_always_on_top()
+            }
+        },
+    };
+
     let version = match obj.get("version").and_then(Value::as_u64) {
         Some(v) if (1..=u64::from(u32::MAX)).contains(&v) => {
             #[allow(clippy::cast_possible_truncation)]
@@ -205,6 +257,8 @@ pub fn validate_profile_value(value: &Value) -> ProfileLoadResult {
             name,
             chaos_level,
             autostart,
+            display_target,
+            always_on_top,
             version,
         },
         recovered,
@@ -356,6 +410,8 @@ mod tests {
             name: "Pipoca".to_string(),
             chaos_level: ChaosLevel::Mischievous,
             autostart: true,
+            display_target: "HDMI-A-1".to_string(),
+            always_on_top: false,
             version: 1,
         };
 

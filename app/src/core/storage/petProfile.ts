@@ -8,6 +8,8 @@ export interface PetProfile {
   name: string;
   chaosLevel: ChaosLevel;
   autostart: boolean;
+  displayTarget?: string;
+  alwaysOnTop?: boolean;
   version: number;
 }
 
@@ -18,6 +20,9 @@ export interface ProfileValidationResult {
 
 export const CURRENT_PROFILE_VERSION = 1;
 export const MAX_TEXT_FIELD_LENGTH = 32;
+export const MAX_DISPLAY_TARGET_LENGTH = 64;
+export const DEFAULT_DISPLAY_TARGET = "all";
+export const DEFAULT_ALWAYS_ON_TOP = true;
 
 const VALID_SPECIES: ReadonlySet<string> = new Set(["axolotl", "stingray", "jellyfish"]);
 const VALID_CHAOS_LEVELS: ReadonlySet<string> = new Set(["calm", "normal", "mischievous"]);
@@ -59,6 +64,8 @@ export const DEFAULT_PET_PROFILE: Readonly<PetProfile> = Object.freeze({
   name: "Axolote",
   chaosLevel: "normal",
   autostart: false,
+  displayTarget: DEFAULT_DISPLAY_TARGET,
+  alwaysOnTop: DEFAULT_ALWAYS_ON_TOP,
   version: CURRENT_PROFILE_VERSION,
 });
 
@@ -122,6 +129,35 @@ export function validatePetProfile(raw: unknown): ProfileValidationResult {
     recovered = true;
   }
 
+  let displayTarget = DEFAULT_DISPLAY_TARGET;
+  if (raw.displayTarget !== undefined) {
+    if (typeof raw.displayTarget !== "string") {
+      recovered = true;
+    } else {
+      const trimmed = raw.displayTarget.trim();
+      if (trimmed.length === 0) {
+        recovered = true;
+      } else if (trimmed.length > MAX_DISPLAY_TARGET_LENGTH) {
+        displayTarget = trimmed.slice(0, MAX_DISPLAY_TARGET_LENGTH);
+        recovered = true;
+      } else {
+        if (trimmed !== raw.displayTarget) {
+          recovered = true;
+        }
+        displayTarget = trimmed;
+      }
+    }
+  }
+
+  let alwaysOnTop = DEFAULT_ALWAYS_ON_TOP;
+  if (raw.alwaysOnTop !== undefined) {
+    if (typeof raw.alwaysOnTop === "boolean") {
+      alwaysOnTop = raw.alwaysOnTop;
+    } else {
+      recovered = true;
+    }
+  }
+
   let version = CURRENT_PROFILE_VERSION;
   if (typeof raw.version === "number" && Number.isInteger(raw.version) && raw.version >= 1) {
     version = raw.version;
@@ -136,6 +172,8 @@ export function validatePetProfile(raw: unknown): ProfileValidationResult {
       name: nameResult.value,
       chaosLevel,
       autostart,
+      displayTarget,
+      alwaysOnTop,
       version,
     },
     recovered,

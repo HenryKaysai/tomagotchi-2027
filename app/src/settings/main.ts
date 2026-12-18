@@ -9,6 +9,7 @@ import {
   TauriProfileTransport,
 } from "../core/storage/index.ts";
 import { createAutostartBridge } from "./autostartBridge.ts";
+import { createDisplayBridge } from "./displayBridge.ts";
 import { SettingsPanelController } from "./settingsController.ts";
 import { SettingsView } from "./settingsView.ts";
 
@@ -42,9 +43,11 @@ async function bootstrapSettings(): Promise<void> {
   };
 
   const autostartBridge = createAutostartBridge();
+  const displayBridge = createDisplayBridge();
   const controller = new SettingsPanelController({
     profileStore: repository,
     autostartBridge,
+    displayBridge,
   });
 
   const view = new SettingsView(root, {
@@ -59,6 +62,12 @@ async function bootstrapSettings(): Promise<void> {
     },
     onSelectChaosLevel: (chaosLevel) => {
       void controller.selectChaosLevel(chaosLevel);
+    },
+    onSelectDisplayTarget: (displayTarget) => {
+      void controller.selectDisplayTarget(displayTarget);
+    },
+    onToggleAlwaysOnTop: (enabled) => {
+      void controller.toggleAlwaysOnTop(enabled);
     },
     onToggleAutostart: (enabled) => {
       void controller.toggleAutostart(enabled);

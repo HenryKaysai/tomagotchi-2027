@@ -21,7 +21,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "focus": false,
-        "resizable": false,
+        "resizable": true,
         "shadow": false,
         "visible": false
       }

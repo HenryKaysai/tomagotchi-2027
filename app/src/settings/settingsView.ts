@@ -2,6 +2,8 @@ import type { PetMotionState } from "../core/motion/index.ts";
 import { getSpeciesDefinition, resolveColorVariant } from "../core/species/index.ts";
 import {
   type ChaosLevel,
+  DEFAULT_ALWAYS_ON_TOP,
+  DEFAULT_DISPLAY_TARGET,
   MAX_TEXT_FIELD_LENGTH,
   type PetSpecies,
 } from "../core/storage/petProfile.ts";
@@ -13,6 +15,8 @@ export interface SettingsViewCallbacks {
   onSelectColorVariant: (colorVariant: string) => void;
   onCommitName: (rawName: string) => void;
   onSelectChaosLevel: (chaosLevel: ChaosLevel) => void;
+  onSelectDisplayTarget: (displayTarget: string) => void;
+  onToggleAlwaysOnTop: (enabled: boolean) => void;
   onToggleAutostart: (enabled: boolean) => void;
 }
 
@@ -31,6 +35,10 @@ export class SettingsView {
   private readonly nameInput: HTMLInputElement;
   private readonly nameHint: HTMLDivElement;
   private readonly chaosButtons = new Map<ChaosLevel, HTMLButtonElement>();
+  private readonly displayGrid: HTMLDivElement;
+  private readonly alwaysOnTopCheckbox: HTMLInputElement;
+  private readonly alwaysOnTopSwitchTrack: HTMLSpanElement;
+  private readonly alwaysOnTopSwitchThumb: HTMLSpanElement;
   private readonly autostartCheckbox: HTMLInputElement;
   private readonly autostartSwitchTrack: HTMLSpanElement;
   private readonly autostartSwitchThumb: HTMLSpanElement;
@@ -297,8 +305,94 @@ export class SettingsView {
     chaosSection.appendChild(chaosGrid);
     card.appendChild(chaosSection);
 
-    // 5. Autostart switch
+    // 4b. Display / monitor selector
+    const displaySection = this.createSection("Tela de exibição");
+    this.displayGrid = document.createElement("div");
+    this.displayGrid.setAttribute("role", "radiogroup");
+    this.displayGrid.setAttribute("aria-label", "Tela de exibição do pet");
+    Object.assign(this.displayGrid.style, {
+      display: "grid",
+      gridTemplateColumns: "repeat(2, 1fr)",
+      gap: "8px",
+    });
+    displaySection.appendChild(this.displayGrid);
+    card.appendChild(displaySection);
+
+    // 5. System switches (Always on top + Autostart)
     const systemSection = this.createSection("Sistema");
+
+    const alwaysOnTopRow = document.createElement("label");
+    Object.assign(alwaysOnTopRow.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "12px",
+      padding: "10px 12px",
+      borderRadius: "12px",
+      background: "rgba(15, 23, 42, 0.55)",
+      border: "1px solid rgba(148, 163, 184, 0.2)",
+      cursor: "pointer",
+    });
+
+    const onTopTextWrap = document.createElement("div");
+    Object.assign(onTopTextWrap.style, {
+      display: "flex",
+      flexDirection: "column",
+      gap: "2px",
+    });
+
+    const onTopTitle = document.createElement("span");
+    onTopTitle.textContent = "Sempre por cima das janelas";
+    Object.assign(onTopTitle.style, { fontWeight: "600", fontSize: "13px", color: "#f8fafc" });
+
+    const onTopDesc = document.createElement("span");
+    onTopDesc.textContent = "Mantém o pet visível na frente dos outros aplicativos.";
+    Object.assign(onTopDesc.style, { fontSize: "11px", color: "#94a3b8" });
+
+    onTopTextWrap.append(onTopTitle, onTopDesc);
+
+    this.alwaysOnTopCheckbox = document.createElement("input");
+    this.alwaysOnTopCheckbox.type = "checkbox";
+    this.alwaysOnTopCheckbox.setAttribute("role", "switch");
+    this.alwaysOnTopCheckbox.setAttribute("aria-label", "Sempre por cima das janelas");
+    Object.assign(this.alwaysOnTopCheckbox.style, {
+      position: "absolute",
+      opacity: "0",
+      width: "1px",
+      height: "1px",
+      pointerEvents: "none",
+    });
+
+    this.alwaysOnTopSwitchTrack = document.createElement("span");
+    Object.assign(this.alwaysOnTopSwitchTrack.style, {
+      position: "relative",
+      width: "42px",
+      height: "24px",
+      borderRadius: "999px",
+      background: "#ec4899",
+      transition: "background 0.16s ease",
+      flexShrink: "0",
+    });
+
+    this.alwaysOnTopSwitchThumb = document.createElement("span");
+    Object.assign(this.alwaysOnTopSwitchThumb.style, {
+      position: "absolute",
+      top: "3px",
+      left: "3px",
+      width: "18px",
+      height: "18px",
+      borderRadius: "50%",
+      background: "#f8fafc",
+      transition: "transform 0.16s ease",
+    });
+
+    this.alwaysOnTopSwitchTrack.appendChild(this.alwaysOnTopSwitchThumb);
+    alwaysOnTopRow.append(onTopTextWrap, this.alwaysOnTopCheckbox, this.alwaysOnTopSwitchTrack);
+
+    this.alwaysOnTopCheckbox.addEventListener("change", () => {
+      this.callbacks.onToggleAlwaysOnTop(this.alwaysOnTopCheckbox.checked);
+    });
+
     const switchRow = document.createElement("label");
     Object.assign(switchRow.style, {
       display: "flex",
@@ -383,7 +477,7 @@ export class SettingsView {
       fontSize: "12px",
     });
 
-    systemSection.append(switchRow, this.autostartErrorBox);
+    systemSection.append(alwaysOnTopRow, switchRow, this.autostartErrorBox);
     card.appendChild(systemSection);
 
     this.root.appendChild(card);
@@ -487,6 +581,71 @@ export class SettingsView {
       button.style.borderColor = selected ? "#f472b6" : "rgba(148, 163, 184, 0.22)";
       button.style.background = selected ? "rgba(244, 114, 182, 0.18)" : "rgba(15, 23, 42, 0.55)";
     }
+
+    // Display target buttons
+    const activeDisplay = profile.displayTarget ?? DEFAULT_DISPLAY_TARGET;
+    const hasExactDisplay = snapshot.displayOptions.some((opt) => opt.id === activeDisplay);
+    const resolvedDisplay = hasExactDisplay ? activeDisplay : DEFAULT_DISPLAY_TARGET;
+
+    this.displayGrid.innerHTML = "";
+    for (const option of snapshot.displayOptions) {
+      const selected = option.id === resolvedDisplay;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.displayTarget = option.id;
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", selected ? "true" : "false");
+      Object.assign(btn.style, {
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        gap: "2px",
+        padding: "8px 10px",
+        borderRadius: "10px",
+        border: selected ? "1px solid #f472b6" : "1px solid rgba(148, 163, 184, 0.22)",
+        background: selected ? "rgba(244, 114, 182, 0.18)" : "rgba(15, 23, 42, 0.55)",
+        color: "#f8fafc",
+        cursor: "pointer",
+        textAlign: "left",
+        minWidth: "0",
+      });
+
+      const titleEl = document.createElement("span");
+      titleEl.textContent = option.labelPtBr;
+      Object.assign(titleEl.style, {
+        fontWeight: "600",
+        fontSize: "12px",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+        width: "100%",
+      });
+
+      const descEl = document.createElement("span");
+      descEl.textContent = option.descriptionPtBr;
+      Object.assign(descEl.style, {
+        fontSize: "10px",
+        color: "#94a3b8",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+        width: "100%",
+      });
+
+      btn.append(titleEl, descEl);
+      btn.addEventListener("click", () => {
+        this.callbacks.onSelectDisplayTarget(option.id);
+      });
+      this.displayGrid.appendChild(btn);
+    }
+
+    // Always on top switch
+    const alwaysOnTop = profile.alwaysOnTop ?? DEFAULT_ALWAYS_ON_TOP;
+    this.alwaysOnTopCheckbox.checked = alwaysOnTop;
+    this.alwaysOnTopSwitchTrack.style.background = alwaysOnTop ? "#ec4899" : "#475569";
+    this.alwaysOnTopSwitchThumb.style.transform = alwaysOnTop
+      ? "translateX(18px)"
+      : "translateX(0px)";
 
     // Autostart switch
     this.autostartCheckbox.checked = profile.autostart;

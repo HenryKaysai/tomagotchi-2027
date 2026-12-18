@@ -22,6 +22,8 @@ describe("petProfile validation and serialization", () => {
       name: "Axolote",
       chaosLevel: "normal",
       autostart: false,
+      displayTarget: "all",
+      alwaysOnTop: true,
       version: CURRENT_PROFILE_VERSION,
     });
     expect(profile).not.toBe(DEFAULT_PET_PROFILE);
@@ -34,6 +36,8 @@ describe("petProfile validation and serialization", () => {
       name: "Pipoca",
       chaosLevel: "mischievous",
       autostart: true,
+      displayTarget: "all",
+      alwaysOnTop: true,
       version: 1,
     };
 
@@ -81,6 +85,8 @@ describe("petProfile validation and serialization", () => {
       name: "Bolha",
       chaosLevel: "normal",
       autostart: false,
+      displayTarget: "all",
+      alwaysOnTop: true,
       version: CURRENT_PROFILE_VERSION,
     });
   });
@@ -147,6 +153,8 @@ describe("ProfileRepository", () => {
       name: "Nori",
       chaosLevel: "mischievous",
       autostart: true,
+      displayTarget: "all",
+      alwaysOnTop: true,
       version: 1,
     });
 
@@ -169,5 +177,34 @@ describe("ProfileRepository", () => {
     const result = await repo.load();
     expect(result.recovered).toBe(true);
     expect(result.profile).toEqual(createDefaultPetProfile());
+  });
+
+  it("normalizes displayTarget to 'all' when missing or blank and preserves valid target", () => {
+    const missing = parsePetProfileJson(
+      JSON.stringify({
+        species: "axolotl",
+        colorVariant: "pink",
+        name: "Axolote",
+        chaosLevel: "normal",
+        autostart: false,
+        version: 1,
+      }),
+    );
+    expect(missing.recovered).toBe(false);
+    expect(missing.profile.displayTarget).toBe("all");
+
+    const explicit = parsePetProfileJson(
+      JSON.stringify({
+        species: "axolotl",
+        colorVariant: "pink",
+        name: "Axolote",
+        chaosLevel: "normal",
+        autostart: false,
+        displayTarget: "HDMI-A-1",
+        version: 1,
+      }),
+    );
+    expect(explicit.recovered).toBe(false);
+    expect(explicit.profile.displayTarget).toBe("HDMI-A-1");
   });
 });
