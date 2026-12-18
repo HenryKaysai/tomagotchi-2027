@@ -1,5 +1,112 @@
-# app/
+# app/ — aplicativo desktop tomagotchi-2027
 
-Código do aplicativo desktop **tomagotchi-2027**.
+Código-fonte do aplicativo desktop **tomagotchi-2027** em **Tauri v2** (Rust + TypeScript estrito + Vite + HTML5 Canvas 2D), com operação 100% offline e sem telemetria ([ADR-001](../decisions/ADR-001-stack-e-motor-desktop.md), [ADR-002](../decisions/ADR-002-organizacao-do-repositorio.md), [ADR-004](../decisions/ADR-004-qualidade-e-ferramentas.md)).
 
-O esqueleto técnico e a stack entram na primeira sprint (`S01`), após o aceite das ADRs em `../decisions/`.
+## Pré-requisitos locais
+
+- **Node.js (LTS)** e `npm`
+- **Rust** (toolchain estável via `rustup`, com `cargo`, `rustfmt` e `clippy`)
+- **Windows 10/11 (alvo principal, `RNF-002`):**
+  - Microsoft Edge WebView2 (nativo nas versões atuais do Windows 10/11)
+  - Microsoft C++ Build Tools (*Desktop development with C++*) para compilação do backend Rust
+- **Linux (desenvolvimento, sessão X11 ou XWayland conforme `UC-01.01`):**
+  - Bibliotecas de sistema para GTK / WebKitGTK e bandeja do sistema (ex. em Debian/Ubuntu: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev`, `build-essential`)
+  - Preferir sessão X11/XWayland no Linux para transparência e *click-through* global ([ADR-001](../decisions/ADR-001-stack-e-motor-desktop.md))
+
+## Estrutura esperada do projeto
+
+```text
+app/
+├── package.json            # Scripts Vite, Vitest, Tauri CLI, TypeScript e Biome
+├── tsconfig.json           # TypeScript em modo strict
+├── biome.json              # Configuração de lint e formatação TS
+├── vite.config.ts          # Build e servidor de desenvolvimento Vite
+├── index.html              # Ponto de entrada do overlay transparente
+├── src/                    # Frontend TypeScript + Canvas 2D
+│   ├── core/               # Lógica pura de simulação (sem DOM, Canvas ou API de janela)
+│   │   ├── storage/        # Schema, validação e fallback seguro do PetProfile
+│   │   ├── state/          # Estado global da aplicação (ex.: Modo Foco)
+│   │   ├── motion/         # Motor de nado autônomo e limites da área útil
+│   │   ├── mischief/       # Agendador de travessuras por Nível de Caos e detecção de chacoalhar
+│   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar)
+│   ├── render/             # Renderização procedural Canvas 2D (axolote, loop, efeitos, partículas)
+│   └── **/__tests__/      # Testes unitários Vitest colocalizados aos módulos
+└── src-tauri/              # Backend nativo Rust (Tauri v2)
+    ├── Cargo.toml          # Dependências Tauri v2 e plugins (ex.: tauri-plugin-autostart)
+    ├── tauri.conf.json     # Janela overlay transparente, frameless, always-on-top e sem foco automático
+    └── src/                # Janela overlay, click-through seletivo, tray (bandeja), persistência em app_data_dir e testes cargo
+```
+
+> **Separação entre simulação e renderização ([ADR-003](../decisions/ADR-003-estrategia-de-testes.md)):** toda regra de comportamento, física simplificada, colisões de borda, agendador e serialização fica em `app/src/core/` como funções/classes puras testáveis sem DOM/Canvas; `app/src/render/` apenas consome o estado calculado e desenha no Canvas 2D.
+
+## Comandos
+
+Execute os comandos a partir da raiz do repositório (`tomagotchi-2027`).
+
+### Desenvolvimento
+
+```bash
+# Instalar dependências JS
+npm --prefix app install
+
+# Iniciar o aplicativo desktop completo (Vite + Tauri v2)
+npm --prefix app run tauri dev
+
+# Iniciar apenas o frontend Vite (para iterar no Canvas sem janela nativa)
+npm --prefix app run dev
+```
+
+### Build e compilação
+
+```bash
+# Verificar build do frontend e compilação Rust (equivalente a forge.toml › [tests.app].build)
+npm --prefix app run build && cargo check --manifest-path app/src-tauri/Cargo.toml
+
+# Gerar executável / instalador desktop (Tauri v2)
+npm --prefix app run tauri build
+```
+
+### Testes unitários ([ADR-003](../decisions/ADR-003-estrategia-de-testes.md))
+
+```bash
+# Suíte completa unitária: Vitest (TS) + Cargo (Rust) (forge.toml › [tests.app].fast)
+npm --prefix app run test -- --run && cargo test --manifest-path app/src-tauri/Cargo.toml
+
+# Apenas testes TypeScript (Vitest)
+npm --prefix app run test -- --run
+
+# Teste focado TypeScript por filtro (forge.toml › [tests.app].focused)
+npm --prefix app run test -- --run <filtro>
+
+# Apenas testes Rust (Cargo)
+cargo test --manifest-path app/src-tauri/Cargo.toml
+```
+
+No fluxo do Forge, o orquestrador executa as suítes via `suite.py`:
+
+```bash
+python3 .claude/skills/forge-run/scripts/suite.py --repo app fast
+python3 .claude/skills/forge-run/scripts/suite.py --repo app focused --filter <filtro>
+python3 .claude/skills/forge-run/scripts/suite.py --repo app build
+```
+
+### Verificação de tipos, lint e formatação ([ADR-004](../decisions/ADR-004-qualidade-e-ferramentas.md))
+
+```bash
+# Checagem estrita de tipos TypeScript
+npx --prefix app tsc --noEmit
+
+# Lint e formatação TypeScript (Biome)
+npx --prefix app biome check src
+
+# Checagem de formatação Rust
+cargo fmt --manifest-path app/src-tauri/Cargo.toml --check
+
+# Lint estrito Rust (Clippy)
+cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
+```
+
+## Convenções do projeto
+
+- **Idioma ([ADR-002](../decisions/ADR-002-organizacao-do-repositorio.md), [ADR-004](../decisions/ADR-004-qualidade-e-ferramentas.md)):** identificadores, arquivos de código, campos JSON, rotas/comandos e comentários técnicos em inglês (`en`); textos exibidos ao usuário e documentação em português do Brasil (`pt-BR`).
+- **Offline e minimalismo ([ADR-004](../decisions/ADR-004-qualidade-e-ferramentas.md)):** não adicionar bibliotecas de telemetria, chamadas de rede externas ou frameworks pesados de UI.
