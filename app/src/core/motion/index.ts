@@ -1,0 +1,15 @@
+export {
+  clampPointToUsableBounds,
+  computePetHitbox,
+  computeUsableBounds,
+  DEFAULT_EDGE_MARGIN,
+  DEFAULT_PET_SIZE,
+  type MotionBounds,
+  type MotionPoint,
+  type PetMotionBehaviorState,
+  PetMotionEngine,
+  type PetMotionEngineOptions,
+  type PetMotionState,
+  type PetSize,
+  type UsableMotionBounds,
+} from "./petMotionEngine.ts";

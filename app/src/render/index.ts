@@ -1,0 +1,15 @@
+export {
+  type AxolotlExpression,
+  type AxolotlRenderOptions,
+  renderAxolotl,
+} from "./axolotl.ts";
+export {
+  type CanvasLoopOptions,
+  clampFrameDeltaMs,
+  DEFAULT_INITIAL_FRAME_DELTA_MS,
+  DEFAULT_MAX_FRAME_DELTA_MS,
+  MAX_CANVAS_DPR,
+  PetCanvasLoop,
+  resizeHiDpiCanvas,
+  type ViewportSize,
+} from "./canvasLoop.ts";

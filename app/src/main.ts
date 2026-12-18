@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { DEFAULT_PET_SIZE, PetMotionEngine } from "./core/motion/index.ts";
 import {
   ClickThroughController,
   createOverlayBridge,
@@ -12,17 +13,18 @@ import {
   ProfileRepository,
   TauriProfileTransport,
 } from "./core/storage/index.ts";
+import { PetCanvasLoop, renderAxolotl, resizeHiDpiCanvas } from "./render/index.ts";
 
-const PET_WIDTH = 120;
-const PET_HEIGHT = 84;
 const HITBOX_PADDING = 10;
-const MAX_FRAME_DELTA_MS = 100;
+const HITBOX_IPC_THRESHOLD_PX = 2;
 
 interface OverlayApp {
   profile: PetProfile;
   clickThrough: ClickThroughController;
   appState: AppStateController;
+  motionEngine: PetMotionEngine;
   updateLoop: UpdateLoopCoordinator;
+  canvasLoop: PetCanvasLoop;
 }
 
 function createProfileRepository(): ProfileRepository {
@@ -32,73 +34,16 @@ function createProfileRepository(): ProfileRepository {
   return new ProfileRepository(new LocalStorageProfileTransport(window.localStorage));
 }
 
-function resizeCanvas(canvas: HTMLCanvasElement): { width: number; height: number } {
-  const width = Math.max(1, window.innerWidth);
-  const height = Math.max(1, window.innerHeight);
-  const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-
-  canvas.width = Math.floor(width * dpr);
-  canvas.height = Math.floor(height * dpr);
-
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+function hitboxMovedEnough(next: HitboxRect, prev: HitboxRect | null): boolean {
+  if (!prev) {
+    return true;
   }
-
-  return { width, height };
-}
-
-function computeCenterHitbox(width: number, height: number): HitboxRect {
-  return {
-    x: Math.round((width - PET_WIDTH) / 2),
-    y: Math.round((height - PET_HEIGHT) / 2),
-    width: PET_WIDTH,
-    height: PET_HEIGHT,
-  };
-}
-
-function drawBootstrapPlaceholder(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  hitbox: HitboxRect,
-  profile: PetProfile,
-  visibilityAlpha: number,
-): void {
-  ctx.clearRect(0, 0, width, height);
-  if (visibilityAlpha <= 0) {
-    return;
-  }
-
-  const centerX = hitbox.x + hitbox.width / 2;
-  const centerY = hitbox.y + hitbox.height / 2;
-
-  ctx.save();
-  ctx.globalAlpha = Math.min(1, Math.max(0, visibilityAlpha));
-  ctx.translate(centerX, centerY);
-
-  // Minimal placeholder silhouette until S01-AP-03 procedural Axolotl renderer lands.
-  ctx.fillStyle = profile.colorVariant === "lavender" ? "#d5b8ff" : "#f9a8d4";
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 42, 24, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#f472b6";
-  for (const side of [-1, 1]) {
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath();
-      ctx.ellipse(side * 34, i * 8, 12, 4, side * i * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  ctx.fillStyle = "#1f2937";
-  ctx.beginPath();
-  ctx.arc(-13, -4, 3.2, 0, Math.PI * 2);
-  ctx.arc(13, -4, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
+  return (
+    Math.abs(next.x - prev.x) >= HITBOX_IPC_THRESHOLD_PX ||
+    Math.abs(next.y - prev.y) >= HITBOX_IPC_THRESHOLD_PX ||
+    next.width !== prev.width ||
+    next.height !== prev.height
+  );
 }
 
 async function bootstrap(): Promise<OverlayApp | null> {
@@ -131,72 +76,54 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
   }
 
-  let viewport = resizeCanvas(canvas);
-  let hitbox = computeCenterHitbox(viewport.width, viewport.height);
-  let rafId: number | null = null;
-  let lastFrameTime: number | null = null;
+  let viewport = resizeHiDpiCanvas(canvas);
+  const motionEngine = new PetMotionEngine({
+    bounds: viewport,
+    petSize: DEFAULT_PET_SIZE,
+  });
+
+  let elapsedSeconds = 0;
+  let lastSyncedHitbox: HitboxRect | null = null;
+
+  const syncHitbox = async (hitbox: HitboxRect, force = false): Promise<void> => {
+    clickThrough.setHitboxes([hitbox]);
+    if (force || hitboxMovedEnough(hitbox, lastSyncedHitbox)) {
+      lastSyncedHitbox = { ...hitbox };
+      await overlayBridge.updateHitboxes([hitbox]);
+    }
+  };
 
   const clearScene = (): void => {
     ctx.clearRect(0, 0, viewport.width, viewport.height);
   };
 
   const updateLoop = new UpdateLoopCoordinator(appState, {
-    onAnimationTick: ({ visibilityAlpha }) => {
-      drawBootstrapPlaceholder(
-        ctx,
-        viewport.width,
-        viewport.height,
-        hitbox,
-        profile,
+    onAnimationTick: ({ deltaMs, visibilityAlpha }) => {
+      elapsedSeconds += deltaMs / 1000;
+      const motionState = motionEngine.step(deltaMs);
+      const hitbox = motionEngine.getHitbox();
+      void syncHitbox(hitbox);
+
+      clearScene();
+      renderAxolotl(ctx, motionState, {
+        colorVariant: profile.colorVariant,
         visibilityAlpha,
-      );
+        timeSeconds: elapsedSeconds,
+      });
     },
     onFocusModeIdle: () => {
       clearScene();
     },
   });
 
-  const stopFrameLoop = (): void => {
-    if (rafId !== null) {
-      window.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-    lastFrameTime = null;
-  };
-
-  const scheduleFrameLoop = (): void => {
-    if (rafId !== null || appState.isFocusMode()) {
-      return;
-    }
-
-    const tick = (now: number): void => {
-      rafId = null;
-      if (appState.isFocusMode()) {
-        clearScene();
-        lastFrameTime = null;
-        return;
-      }
-
-      const deltaMs =
-        lastFrameTime === null
-          ? 16
-          : Math.min(MAX_FRAME_DELTA_MS, Math.max(0, now - lastFrameTime));
-      lastFrameTime = now;
-
-      updateLoop.step(deltaMs);
-
-      if (!appState.isFocusMode()) {
-        rafId = window.requestAnimationFrame(tick);
-      }
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-  };
-
-  const syncHitbox = async (): Promise<void> => {
-    clickThrough.setHitboxes([hitbox]);
-    await overlayBridge.updateHitboxes([hitbox]);
-  };
+  const canvasLoop = new PetCanvasLoop({
+    canvas,
+    ctx,
+    appState,
+    updateLoop,
+  });
+  viewport = canvasLoop.getViewport();
+  motionEngine.setBounds(viewport);
 
   appState.subscribe((snapshot) => {
     profile = { ...profile, chaosLevel: snapshot.chaosLevel };
@@ -207,48 +134,37 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
 
     if (snapshot.focusMode) {
-      stopFrameLoop();
-      clearScene();
+      canvasLoop.stop();
+      canvasLoop.clear();
     } else {
-      scheduleFrameLoop();
+      canvasLoop.start();
     }
   });
 
   await overlayBridge.syncBounds();
-  await syncHitbox();
+  await syncHitbox(motionEngine.getHitbox(), true);
 
   if (appState.isFocusMode()) {
     const focusEvaluation = clickThrough.setFocusModePaused(true);
     if (focusEvaluation.changed) {
       await overlayBridge.setIgnoreCursorEvents(true);
     }
-    clearScene();
+    canvasLoop.clear();
   } else {
-    updateLoop.step(0);
-    scheduleFrameLoop();
+    canvasLoop.renderSingleFrame(0);
+    canvasLoop.start();
   }
 
-  window.addEventListener("resize", () => {
-    viewport = resizeCanvas(canvas);
-    hitbox = computeCenterHitbox(viewport.width, viewport.height);
-    void syncHitbox();
-    if (!appState.isFocusMode()) {
-      updateLoop.step(0);
-    } else {
-      clearScene();
-    }
-  });
+  const handleViewportResize = (): void => {
+    viewport = canvasLoop.resize();
+    motionEngine.setBounds(viewport);
+    void syncHitbox(motionEngine.getHitbox(), true);
+    canvasLoop.renderSingleFrame(0);
+  };
 
-  await overlayBridge.onBoundsChanged(() => {
-    viewport = resizeCanvas(canvas);
-    hitbox = computeCenterHitbox(viewport.width, viewport.height);
-    void syncHitbox();
-    if (!appState.isFocusMode()) {
-      updateLoop.step(0);
-    } else {
-      clearScene();
-    }
-  });
+  window.addEventListener("resize", handleViewportResize);
+
+  await overlayBridge.onBoundsChanged(handleViewportResize);
 
   await trayBridge.onFocusModeChanged((focusMode) => {
     appState.setFocusMode(focusMode);
@@ -265,7 +181,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
   });
 
-  return { profile, clickThrough, appState, updateLoop };
+  return { profile, clickThrough, appState, motionEngine, updateLoop, canvasLoop };
 }
 
 void bootstrap();

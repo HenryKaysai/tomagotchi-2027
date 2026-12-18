@@ -30,8 +30,8 @@ app/
 │   │   ├── motion/         # Motor de nado autônomo e limites da área útil (S01-AP-03)
 │   │   ├── mischief/       # Agendador de travessuras e chacoalhar do mouse (S01-AP-04)
 │   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar, S01-AP-05)
-│   ├── render/             # Renderização procedural Canvas 2D (S01-AP-03+)
-│   ├── main.ts             # Inicialização do canvas transparente e carga prévia do PetProfile
+│   ├── render/             # Renderização procedural Canvas 2D do Axolote e loop rAF (S01-AP-03+)
+│   ├── main.ts             # Inicialização do canvas transparente, motor de nado e pontes Tauri/navegador
 │   └── **/__tests__/      # Testes unitários Vitest colocalizados aos módulos
 └── src-tauri/              # Backend nativo Rust (Tauri v2)
     ├── Cargo.toml          # Dependências Tauri v2 e plugins (ex.: tauri-plugin-autostart)
@@ -122,6 +122,11 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Menu nativo em pt-BR (`app/src-tauri/src/tray.rs`):** `TrayIcon` com `"Modo Foco (pausar)"`, submenu `"Nível de Caos"` (`"Calmo"`, `"Normal"`, `"Travesso"`), `"Configurações"` (desabilitado como placeholder para a S02) e `"Sair"` (persiste o perfil atual antes de encerrar o processo).
 - **Eventos e sincronização (`app/src/core/state/`):** `"tray://focus-mode-changed"` e `"tray://chaos-level-changed"` mantêm `AppStateController` e `UpdateLoopCoordinator` sincronizados com a bandeja. Em Modo Foco, o pet desaparece imediatamente, o loop de animação/agendador pausa e a janela libera cliques em toda a tela; ao desativar, o pet retoma suavemente.
+
+## Motor de nado autônomo e renderização do Axolote (S01-AP-03)
+
+- **Simulação pura (`app/src/core/motion/petMotionEngine.ts`):** `PetMotionEngine` alterna entre os estados `swimming`, `floating` e `edge_peek` com curvas suaves de direção, orientação gradual (`facing` e `tilt`), desvio preventivo nas bordas, correção automática quando a área útil redimensiona e cálculo de hitbox dinâmica.
+- **Renderização Canvas 2D (`app/src/render/axolotl.ts`, `app/src/render/canvasLoop.ts`):** `renderAxolotl` desenha o Axolote em estilo ilustrado fofo com cauda sinuosa procedural, brânquias externas balançando e olhos expressivos com piscada natural (suportando variantes de cor do `PetProfile`); `PetCanvasLoop` gerencia o ciclo `requestAnimationFrame` com *delta time* limitado (máx. 100 ms) e sincronizado com o Modo Foco.
 
 ## Convenções do projeto
 
