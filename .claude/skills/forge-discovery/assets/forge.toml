@@ -42,6 +42,7 @@ hardening_hint = 15           # decisões sensíveis abertas a partir das quais 
 loop_ask = true               # parada que precisa de você: o loop abre uma janela com /forge-run Snn --retomar, que pergunta em caixa de diálogo e retoma
 stop_mode = "parcial"         # "parcial": parada bloqueia a task e as dependentes, o resto segue e as perguntas vão juntas no fim; "total": toda parada encerra o run
 loop = true                   # true (padrão): /forge-run Snn roda a sprint em segundo plano pelo loop.py (uma conversa nova a cada corte, aviso quando precisa de você); /forge-run Snn --aqui roda na conversa
+loop_cli = "perguntar"        # "perguntar" (pede na hora) | "agy" (Antigravity) | "claude" (Claude Code)
 loop_terminal = "auto"        # janela que acompanha o loop ao vivo: "auto" (o terminal da máquina; num distrobox, o do host), "nunca", ou um comando com {cmd}
 loop_permission_mode = "acceptEdits"  # permissão de cada conversa do loop: acceptEdits (padrão), auto, dontAsk ou manual
 loop_allow = []               # permissões a mais para o loop, ex.: ["Bash(make:*)"]; git, python3 e as ferramentas dos repositórios já entram

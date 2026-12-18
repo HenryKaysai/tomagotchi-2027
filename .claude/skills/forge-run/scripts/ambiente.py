@@ -40,6 +40,15 @@ def run_of(cfg):
     return cfg.get("run", {}) if isinstance(cfg.get("run"), dict) else {}
 
 
+def is_agy(cli):
+    return os.path.basename(str(cli or "")).startswith("agy")
+
+
+def default_cli(cfg):
+    cli = os.environ.get("FORGE_CLAUDE") or str(run_of(cfg).get("loop_cli") or "claude")
+    return "" if cli == "perguntar" else cli
+
+
 def path_env(env=None):
     """Cópia do ambiente com as pastas de ferramentas que existem e não estão no PATH, no fim dele."""
     env = dict(os.environ if env is None else env)
@@ -91,17 +100,27 @@ def missing_screens(root, cfg, sprint):
     return out
 
 
-def claude_args(root, cfg, extra=()):
+def claude_args(root, cfg, extra=(), cli="claude"):
     """Opções de permissão de cada conversa do loop. O que vier em `extra` (depois de `--`) ganha das nossas."""
     run, extra, out = run_of(cfg), list(extra), []
     mode = str(run.get("loop_permission_mode") or "acceptEdits")
     if mode not in MODES:  # bypassPermissions nunca sai do forge.toml: é escolha de quem chama o loop, por `-- --permission-mode`
         print(f"AVISO: [run] loop_permission_mode = {mode!r} não é aceito; usando acceptEdits", file=sys.stderr)
         mode = "acceptEdits"
-    if not any(x.split("=")[0] == "--permission-mode" or x == "--dangerously-skip-permissions" for x in extra):
-        out += ["--permission-mode", mode]
     ids = [r.get("id") for r in cfg.get("repos", []) if r.get("id")]
     dirs = [d for d in dict.fromkeys(context_pack.repo_path(cfg, root, i) for i in ids) if d and os.path.isdir(d) and not d.startswith(root + os.sep)]
+    if is_agy(cli):
+        agy_mode = {"acceptEdits": "accept-edits", "auto": "accept-edits", "dontAsk": "accept-edits", "manual": "plan"}.get(mode, "accept-edits")
+        if not any(x.split("=")[0] == "--mode" or x == "--dangerously-skip-permissions" for x in extra):
+            out += ["--mode", agy_mode]
+        m_impl = str(run.get("model_impl") or "")
+        if m_impl and not any(x.split("=")[0] == "--model" for x in extra):
+            out += ["--model", m_impl]
+        for d in dirs:
+            out += ["--add-dir", d]
+        return out
+    if not any(x.split("=")[0] == "--permission-mode" or x == "--dangerously-skip-permissions" for x in extra):
+        out += ["--permission-mode", mode]
     if dirs:
         out += ["--add-dir", *dirs]
     tools = list(dict.fromkeys(t for i in ids for t in needed_tools(root, cfg, i)))
@@ -116,8 +135,8 @@ def claude_args(root, cfg, extra=()):
 
 def probe(root, cfg, claude, extra=(), timeout=240):
     """Uma conversa curta grava um arquivo em cada repositório, com as opções do loop. Devolve as pendências ([] = tudo certo)."""
-    args = claude_args(root, cfg, extra)
-    h = hashlib.sha256(json.dumps(args + list(extra)).encode())
+    args = claude_args(root, cfg, extra, cli=claude)
+    h = hashlib.sha256(json.dumps([claude] + args + list(extra)).encode())
     for n in ("settings.json", "settings.local.json"):
         h.update(context_pack.read(os.path.join(root, ".claude", n)).encode())
     mark = os.path.join(root, "_bmad-output", "forge", "sonda-ok")
@@ -126,11 +145,12 @@ def probe(root, cfg, claude, extra=(), timeout=240):
     dirs = [os.path.join(root, "_bmad-output", "forge")] + [context_pack.repo_path(cfg, root, r["id"]) for r in cfg.get("repos", []) if r.get("id")]
     files = [os.path.join(d, f"sonda-forge-{os.getpid()}.tmp") for d in dict.fromkeys(dirs) if d and (os.path.isdir(d) or d == dirs[0])]
     os.makedirs(dirs[0], exist_ok=True)
-    prompt = ("Teste de permissões. Com a ferramenta Write, crie cada arquivo abaixo com o conteúdo ok. Não use Bash, não leia nada, não "
-              "tente outro caminho se for negado. Depois responda só: fim.\n" + "\n".join(files))
+    prompt = ("Teste de permissões. Crie cada arquivo abaixo com o conteúdo ok (não use Bash, não leia nada, não "
+              "tente outro caminho se for negado). Depois responda só: fim.\n" + "\n".join(files))
     env = {k: v for k, v in path_env().items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_"))}
+    model_args = [] if is_agy(claude) else ["--model", "haiku"]
     try:
-        r = subprocess.run([claude, "-p", prompt, "--model", "haiku", *args, *extra], cwd=root, env=env, capture_output=True, text=True,
+        r = subprocess.run([claude, "-p", prompt, *model_args, *args, *extra], cwd=root, env=env, capture_output=True, text=True,
                            timeout=timeout, stdin=subprocess.DEVNULL)
         denied = [f for f in files if not os.path.exists(f)]
         if r.returncode != 0 and len(denied) == len(files):
@@ -168,11 +188,12 @@ def main():
     ap.add_argument("--sprint", required=True)
     ap.add_argument("--project-root", default=".")
     ap.add_argument("--testar", action="store_true", help="faz uma conversa curta testar a escrita em cada repositório")
-    ap.add_argument("--claude", default=os.environ.get("FORGE_CLAUDE", "claude"))
+    ap.add_argument("--claude", default="")
     a = ap.parse_args()
     root = os.path.abspath(a.project_root)
     cfg = cfg_of(root)
-    bad = check(root, cfg, a.sprint, a.claude if a.testar else "")
+    cli = a.claude or default_cli(cfg) or "claude"
+    bad = check(root, cfg, a.sprint, cli if a.testar else "")
     print("\n".join("FALTA: " + x for x in bad) or "ambiente pronto para a " + a.sprint)
     return 1 if bad else 0
 

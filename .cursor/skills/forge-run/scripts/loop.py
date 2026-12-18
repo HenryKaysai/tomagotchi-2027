@@ -65,6 +65,11 @@ class Formatter:
 
     def feed(self, ev):
         out, sub = [], bool(ev.get("parent_tool_use_id"))
+        if ev.get("event") == "step_update":
+            su = ev.get("step_update") or {}
+            if su.get("step_type") == "agent_response" and su.get("state") == "DONE" and su.get("text_delta", "").strip():
+                out.append(f"{self.stamp()} {' '.join(su['text_delta'].split())[:180]}")
+            return out
         msg = ev.get("message") or {}
         if ev.get("type") == "assistant":
             for b in msg.get("content") or []:
@@ -207,7 +212,9 @@ def ask_window(root, sprint, claude="claude"):
     if run.get("loop_ask", True) is False:
         return ""
     import shlex
-    inner = f"cd {shlex.quote(root)} && {shlex.quote(claude)} {shlex.quote(f'/forge-run {sprint} --retomar')}"
+    m_impl = str(run.get("model_impl") or "")
+    agy_flags = f"-i " + (f"--model {shlex.quote(m_impl)} " if m_impl else "") if ambiente.is_agy(claude) else ""
+    inner = f"cd {shlex.quote(root)} && {shlex.quote(claude)} {agy_flags}{shlex.quote(f'/forge-run {sprint} --retomar')}"
     return open_terminal(root, sprint, run.get("loop_terminal", "auto"), ["sh", "-c", inner])
 
 
@@ -275,7 +282,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--sprint", required=True)
     ap.add_argument("--max-sessoes", type=int, default=12)
-    ap.add_argument("--claude", default=os.environ.get("FORGE_CLAUDE", "claude"))
+    ap.add_argument("--claude", default="")
     ap.add_argument("--project-root", default=".")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--detach", action="store_true", help="roda em segundo plano, separado do terminal ou da conversa")
@@ -308,14 +315,22 @@ def main(argv=None):
         print(f"o loop da {a.sprint} já está rodando (pid {pid}): veja --status ou encerre com --parar", file=sys.stderr)
         return 3
     cfg = ambiente.cfg_of(root)
+    cli = a.claude or ambiente.default_cli(cfg)
+    if not cli:
+        if sys.stdin.isatty():
+            ans = input("Qual CLI usar no loop? [1] agy (Antigravity, padrão) / [2] claude: ").strip().lower()
+            cli = "claude" if ans in ("2", "claude", "c") else "agy"
+        else:
+            print("loop_cli = \"perguntar\" no forge.toml: informe --claude agy ou --claude claude.", file=sys.stderr)
+            return 2
     if a.detach and not a.dry_run and not a.ignorar_ambiente:
-        bad = ambiente.check(root, cfg, a.sprint, a.claude, extra)
+        bad = ambiente.check(root, cfg, a.sprint, cli, extra)
         if bad:
             print("o loop não começou:\n" + "\n".join("FALTA: " + x for x in bad) + "\nResolva e rode de novo, ou use --ignorar-ambiente.", file=sys.stderr)
             return 4
     if a.detach and not a.dry_run:
         args = [sys.executable, os.path.abspath(__file__), "--sprint", a.sprint, "--project-root", root, "--max-sessoes", str(a.max_sessoes),
-                "--claude", a.claude] + (["--"] + extra if extra else [])
+                "--claude", cli] + (["--"] + extra if extra else [])
         with open(logf, "a", encoding="utf-8") as out:
             out.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M')} loop iniciado em segundo plano ===\n")
             p = subprocess.Popen(args, cwd=root, env=dict(clean_env(), FORGE_LOOP_LOGGED="1"), stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -352,7 +367,8 @@ def main(argv=None):
             say(logf, f"{a.sprint} fechada: fim do loop")
             return 0
         prompt = f"/forge-run {a.sprint}" + (" --retomar" if os.path.exists(diary) else "") + " --aqui --autonomo"
-        cmd = [a.claude, "-p", prompt, "--output-format", "stream-json", "--verbose", *ambiente.claude_args(root, cfg, extra), *extra]
+        verbose = [] if ambiente.is_agy(cli) else ["--verbose"]
+        cmd = [cli, "-p", prompt, "--output-format", "stream-json", *verbose, *ambiente.claude_args(root, cfg, extra, cli=cli), *extra]
         say(logf, f"[{time.strftime('%H:%M')}] ══ conversa {n}: {prompt}")
         if a.dry_run:
             return 0
@@ -373,6 +389,9 @@ def main(argv=None):
                 continue
             if ev.get("type") == "result":
                 said, failed = str(ev.get("result", "")), bool(ev.get("is_error"))
+            elif ev.get("event") == "result":
+                res = ev.get("result") or {}
+                said, failed = str(res.get("response", "")), res.get("status") != "SUCCESS"
             for out in fmt.feed(ev):
                 say(logf, out)
         raw.close()
@@ -401,7 +420,7 @@ def main(argv=None):
             s = {}
         if s.get("acao") == "parar":
             say(logf, f"■ parou esperando você: {s.get('motivo', '')}")
-            ask = ask_window(root, a.sprint, a.claude)
+            ask = ask_window(root, a.sprint, cli)
             if ask:
                 say(logf, f"■ abri uma janela ({ask}) com as perguntas: responda lá e o loop volta a rodar sozinho")
             return 0
