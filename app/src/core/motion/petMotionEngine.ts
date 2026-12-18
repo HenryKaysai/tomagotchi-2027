@@ -167,6 +167,7 @@ export class PetMotionEngine {
   private edgeLingering = false;
   private consecutiveSwims = 0;
   private activePeekSide: EdgeSide | null = null;
+  private hasExplicitTarget = false;
 
   constructor(options: PetMotionEngineOptions) {
     this.petSize = {
@@ -282,6 +283,7 @@ export class PetMotionEngine {
       this.desiredSpeed = options.speed;
     }
     this.target = target ? clampPointToUsableBounds(target, this.usableBounds) : null;
+    this.hasExplicitTarget = this.target !== null;
   }
 
   step(deltaMs: number): PetMotionState {
@@ -334,7 +336,18 @@ export class PetMotionEngine {
     const dy = this.target.y - this.y;
     const distance = Math.hypot(dx, dy);
 
-    if (distance <= SWIM_ARRIVAL_RADIUS || this.stateRemainingSec <= 0) {
+    if (distance <= SWIM_ARRIVAL_RADIUS) {
+      // Explicit targets (such as cursor summon) settle into floating near the destination
+      // instead of immediately rolling a new autonomous swim away from the user.
+      if (this.hasExplicitTarget) {
+        this.enterState("floating");
+      } else {
+        this.transitionAfterSwim();
+      }
+      return;
+    }
+
+    if (this.stateRemainingSec <= 0) {
       this.transitionAfterSwim();
       return;
     }
@@ -345,7 +358,10 @@ export class PetMotionEngine {
     const perpY = dirX;
     const weave = Math.sin(this.phase * 0.9) * 0.24;
 
-    const slowDownFactor = distance < 64 ? clamp(distance / 64, 0.45, 1) : 1;
+    const slowDownDistance = this.desiredSpeed > SWIM_MAX_SPEED ? 96 : 64;
+    const minSlowDownFactor = this.desiredSpeed > SWIM_MAX_SPEED ? 0.25 : 0.45;
+    const slowDownFactor =
+      distance < slowDownDistance ? clamp(distance / slowDownDistance, minSlowDownFactor, 1) : 1;
     const cruiseSpeed = this.desiredSpeed * slowDownFactor;
 
     let desiredVx = (dirX + perpX * weave) * cruiseSpeed;
@@ -440,6 +456,7 @@ export class PetMotionEngine {
     this.state = nextState;
     this.edgeLingering = false;
     this.activePeekSide = null;
+    this.hasExplicitTarget = false;
 
     if (nextState === "swimming") {
       this.desiredSpeed = this.randomRange(SWIM_MIN_SPEED, SWIM_MAX_SPEED);

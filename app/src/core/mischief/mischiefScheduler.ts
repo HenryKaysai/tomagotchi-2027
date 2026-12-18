@@ -7,8 +7,9 @@ import {
 import type { ChaosLevel } from "../storage/petProfile.ts";
 import type { ChaosProfile, MischiefEvent } from "./types.ts";
 
-export const SUMMON_SWIM_SPEED_PX_PER_SEC = 290;
+export const SUMMON_SWIM_SPEED_PX_PER_SEC = 450;
 export const SUMMON_CURSOR_OFFSET_PX = 34;
+export const SUMMON_MIN_DURATION_MS = 4_500;
 export const NEEDY_BUBBLE_COOLDOWN_MS = 22_000;
 export const NEEDY_BUBBLE_DURATION_MS = 4_200;
 
@@ -157,6 +158,12 @@ export class MischiefScheduler {
 
     this.lastMischiefKind = "summoned";
 
+    const maxSpan = Math.hypot(
+      Math.max(0, bounds.maxX - bounds.minX),
+      Math.max(0, bounds.maxY - bounds.minY),
+    );
+    const estimatedTravelMs = Math.ceil((maxSpan / SUMMON_SWIM_SPEED_PX_PER_SEC) * 1000) + 800;
+
     return {
       kind: "summoned",
       target,
@@ -166,7 +173,7 @@ export class MischiefScheduler {
       emitBubblesCount: 4,
       speechText: null,
       expression: "happy",
-      durationMs: 2600,
+      durationMs: Math.max(SUMMON_MIN_DURATION_MS, estimatedTravelMs),
     };
   }
 

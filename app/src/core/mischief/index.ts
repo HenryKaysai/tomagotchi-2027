@@ -14,6 +14,7 @@ export {
   NEEDY_BUBBLE_DURATION_MS,
   NEEDY_PHRASES,
   SUMMON_CURSOR_OFFSET_PX,
+  SUMMON_MIN_DURATION_MS,
   SUMMON_SWIM_SPEED_PX_PER_SEC,
 } from "./mischiefScheduler.ts";
 export {

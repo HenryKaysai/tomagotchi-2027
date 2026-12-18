@@ -223,4 +223,26 @@ describe("PetMotionEngine autonomous state transitions and smoothing", () => {
     expect(Number.isFinite(after.x)).toBe(true);
     expect(Number.isFinite(after.y)).toBe(true);
   });
+
+  it("transitions to floating upon reaching an explicit swim target", () => {
+    const engine = new PetMotionEngine({
+      bounds: { width: 1280, height: 720 },
+      initialPosition: { x: 200, y: 200 },
+      rng: createDeterministicRng(5),
+    });
+
+    const destination = { x: 420, y: 260 };
+    engine.setTarget(destination, "swimming", {
+      speed: 450,
+      durationSec: 4.5,
+    });
+
+    for (let i = 0; i < 40; i++) {
+      engine.step(25);
+    }
+
+    const arrived = engine.getState();
+    expect(arrived.state).toBe("floating");
+    expect(Math.hypot(arrived.x - destination.x, arrived.y - destination.y)).toBeLessThan(40);
+  });
 });
