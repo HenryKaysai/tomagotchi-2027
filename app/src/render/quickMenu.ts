@@ -1,6 +1,7 @@
 import type { ChaosLevel } from "../core/storage/petProfile.ts";
 
 export interface ChaosQuickMenuCallbacks {
+  onFeedTreat?: (() => void) | undefined;
   onSelectChaosLevel: (level: ChaosLevel) => void;
   onToggleFocusMode: () => void;
   onVisibilityChange?: ((open: boolean) => void) | undefined;
@@ -38,6 +39,20 @@ export class ChaosQuickMenu {
       fontSize: "13px",
       backdropFilter: "blur(8px)",
     });
+
+    const feedButton = this.createMenuButton("Dar petisco", () => {
+      this.callbacks.onFeedTreat?.();
+      this.close();
+    });
+    this.container.appendChild(feedButton);
+
+    const feedDivider = document.createElement("div");
+    Object.assign(feedDivider.style, {
+      height: "1px",
+      margin: "6px 4px",
+      background: "rgba(255, 255, 255, 0.14)",
+    });
+    this.container.appendChild(feedDivider);
 
     const title = document.createElement("div");
     title.textContent = "Nível de Caos";

@@ -9,6 +9,7 @@ use tauri::{App, AppHandle, Emitter, Manager, Runtime};
 pub const TRAY_ICON_ID: &str = "main-tray";
 pub const TRAY_TOOLTIP: &str = "tomagotchi-2027";
 
+pub const MENU_ID_FEED_TREAT: &str = "tray.feed_treat";
 pub const MENU_ID_FOCUS_MODE: &str = "tray.focus_mode";
 pub const MENU_ID_CHAOS_CALM: &str = "tray.chaos.calm";
 pub const MENU_ID_CHAOS_NORMAL: &str = "tray.chaos.normal";
@@ -16,6 +17,7 @@ pub const MENU_ID_CHAOS_MISCHIEVOUS: &str = "tray.chaos.mischievous";
 pub const MENU_ID_SETTINGS: &str = "tray.settings";
 pub const MENU_ID_QUIT: &str = "tray.quit";
 
+pub const LABEL_FEED_TREAT: &str = "Dar petisco";
 pub const LABEL_FOCUS_MODE: &str = "Modo Foco (pausar)";
 pub const LABEL_CHAOS_SUBMENU: &str = "Nível de Caos";
 pub const LABEL_CHAOS_CALM: &str = "Calmo";
@@ -26,9 +28,11 @@ pub const LABEL_QUIT: &str = "Sair";
 
 pub const EVENT_FOCUS_MODE_CHANGED: &str = "tray://focus-mode-changed";
 pub const EVENT_CHAOS_LEVEL_CHANGED: &str = "tray://chaos-level-changed";
+pub const EVENT_FEED_TREAT_REQUESTED: &str = "tray://feed-treat-requested";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
+    FeedTreat,
     ToggleFocusMode,
     SetChaosLevel(ChaosLevel),
     OpenSettingsPlaceholder,
@@ -39,6 +43,7 @@ impl TrayAction {
     #[must_use]
     pub fn from_menu_id(id: &str) -> Option<Self> {
         match id {
+            MENU_ID_FEED_TREAT => Some(Self::FeedTreat),
             MENU_ID_FOCUS_MODE => Some(Self::ToggleFocusMode),
             MENU_ID_CHAOS_CALM => Some(Self::SetChaosLevel(ChaosLevel::Calm)),
             MENU_ID_CHAOS_NORMAL => Some(Self::SetChaosLevel(ChaosLevel::Normal)),
@@ -141,6 +146,7 @@ impl TrayState {
 }
 
 pub struct TrayMenuHandles<R: Runtime> {
+    pub feed_treat: MenuItem<R>,
     pub focus_mode: CheckMenuItem<R>,
     pub chaos_calm: CheckMenuItem<R>,
     pub chaos_normal: CheckMenuItem<R>,
@@ -150,6 +156,7 @@ pub struct TrayMenuHandles<R: Runtime> {
 impl<R: Runtime> TrayMenuHandles<R> {
     pub fn sync_from_state(&self, state: &TrayRuntimeState) {
         let (calm, normal, mischievous) = state.chaos_check_states();
+        let _ = self.feed_treat.set_enabled(!state.focus_mode);
         let _ = self.focus_mode.set_checked(state.focus_mode);
         let _ = self.chaos_calm.set_checked(calm);
         let _ = self.chaos_normal.set_checked(normal);
@@ -158,8 +165,9 @@ impl<R: Runtime> TrayMenuHandles<R> {
 }
 
 #[must_use]
-pub fn all_tray_labels() -> [&'static str; 7] {
+pub fn all_tray_labels() -> [&'static str; 8] {
     [
+        LABEL_FEED_TREAT,
         LABEL_FOCUS_MODE,
         LABEL_CHAOS_SUBMENU,
         LABEL_CHAOS_CALM,
@@ -276,6 +284,19 @@ fn persist_state_on_quit<R: Runtime>(app: &AppHandle<R>) {
 
 fn handle_tray_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
     match action {
+        TrayAction::FeedTreat => {
+            let is_focus_mode = {
+                let tray_state = app.state::<TrayState>();
+                tray_state
+                    .0
+                    .lock()
+                    .map(|guard| guard.focus_mode)
+                    .unwrap_or(false)
+            };
+            if !is_focus_mode {
+                let _ = app.emit(EVENT_FEED_TREAT_REQUESTED, ());
+            }
+        }
         TrayAction::ToggleFocusMode => {
             let next_focus = {
                 let tray_state = app.state::<TrayState>();
@@ -303,6 +324,14 @@ pub fn setup_tray<R: Runtime>(app: &App<R>, initial_chaos: ChaosLevel) -> tauri:
     let initial_state = TrayRuntimeState::new(initial_chaos);
     let (calm_checked, normal_checked, mischievous_checked) = initial_state.chaos_check_states();
 
+    let feed_treat_item = MenuItem::with_id(
+        app,
+        MENU_ID_FEED_TREAT,
+        LABEL_FEED_TREAT,
+        !initial_state.focus_mode,
+        None::<&str>,
+    )?;
+    let sep_after_feed = PredefinedMenuItem::separator(app)?;
     let focus_item = CheckMenuItem::with_id(
         app,
         MENU_ID_FOCUS_MODE,
@@ -350,7 +379,9 @@ pub fn setup_tray<R: Runtime>(app: &App<R>, initial_chaos: ChaosLevel) -> tauri:
     let sep_before_quit = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, MENU_ID_QUIT, LABEL_QUIT, true, None::<&str>)?;
 
-    let top_items: [&dyn IsMenuItem<R>; 6] = [
+    let top_items: [&dyn IsMenuItem<R>; 8] = [
+        &feed_treat_item,
+        &sep_after_feed,
         &focus_item,
         &chaos_submenu,
         &sep_before_settings,
@@ -362,6 +393,7 @@ pub fn setup_tray<R: Runtime>(app: &App<R>, initial_chaos: ChaosLevel) -> tauri:
 
     app.manage(TrayState::new(initial_chaos));
     app.manage(TrayMenuHandles {
+        feed_treat: feed_treat_item,
         focus_mode: focus_item,
         chaos_calm,
         chaos_normal,
@@ -397,6 +429,7 @@ mod tests {
         assert_eq!(
             labels,
             [
+                "Dar petisco",
                 "Modo Foco (pausar)",
                 "Nível de Caos",
                 "Calmo",
@@ -410,6 +443,10 @@ mod tests {
 
     #[test]
     fn maps_menu_ids_to_tray_actions_and_ignores_unknown() {
+        assert_eq!(
+            TrayAction::from_menu_id(MENU_ID_FEED_TREAT),
+            Some(TrayAction::FeedTreat)
+        );
         assert_eq!(
             TrayAction::from_menu_id(MENU_ID_FOCUS_MODE),
             Some(TrayAction::ToggleFocusMode)

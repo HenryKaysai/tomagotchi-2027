@@ -36,6 +36,7 @@ import {
   ProfileRepository,
   TauriProfileTransport,
 } from "./core/storage/index.ts";
+import { TreatManager } from "./core/treats/index.ts";
 import {
   type AxolotlExpression,
   ChaosQuickMenu,
@@ -44,6 +45,7 @@ import {
   renderBubbles,
   renderInteractionParticles,
   renderNeedySpeechBubble,
+  renderTreats,
   resizeHiDpiCanvas,
 } from "./render/index.ts";
 
@@ -58,6 +60,7 @@ interface OverlayApp {
   mischiefScheduler: MischiefScheduler;
   shakeDetector: MouseShakeDetector;
   interactionController: PetInteractionController;
+  treatManager: TreatManager;
   updateLoop: UpdateLoopCoordinator;
   canvasLoop: PetCanvasLoop;
 }
@@ -123,6 +126,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
   const interactionController = new PetInteractionController({
     hitboxPadding: HITBOX_PADDING,
   });
+  const treatManager = new TreatManager();
 
   let elapsedSeconds = 0;
   let lastSyncedHitbox: HitboxRect | null = null;
@@ -221,7 +225,33 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
   };
 
+  const spawnTreatFromUserAction = (): void => {
+    if (appState.isFocusMode()) {
+      return;
+    }
+    mischiefScheduler.notifyUserInteraction();
+    needyBubble = null;
+    activeExpression = "neutral";
+    expressionRemainingMs = 0;
+
+    const spawned = treatManager.spawnTreat(motionEngine.getUsableBounds());
+    const target = spawned ? treatManager.selectClosestTreat(motionEngine.getState()) : null;
+    if (
+      target &&
+      !interactionController.isDragging() &&
+      treatManager.getState() === "chasing_treat"
+    ) {
+      motionEngine.setTarget({ x: target.x, y: target.y }, "swimming", {
+        speed: treatManager.getChaseSpeedPxPerSec(),
+        durationSec: 1.5,
+      });
+    }
+  };
+
   const quickMenu = new ChaosQuickMenu({
+    onFeedTreat: () => {
+      spawnTreatFromUserAction();
+    },
     onSelectChaosLevel: (chaosLevel) => {
       mischiefScheduler.notifyUserInteraction();
       needyBubble = null;
@@ -256,14 +286,40 @@ async function bootstrap(): Promise<OverlayApp | null> {
       }
 
       const isDragging = interactionController.isDragging();
+      const treatResult = treatManager.step({
+        deltaMs,
+        petPosition: motionEngine.getState(),
+        bounds: motionEngine.getUsableBounds(),
+        paused: isDragging,
+      });
+      if (treatResult.spawnedParticles.length > 0) {
+        interactionParticles = [...interactionParticles, ...treatResult.spawnedParticles].slice(
+          -40,
+        );
+      }
+
+      if (!isDragging) {
+        if (treatResult.consumedTreat) {
+          motionEngine.setTarget(null, "floating", {
+            durationSec: treatManager.getEatingDurationMs() / 1000,
+          });
+        } else if (treatResult.state === "chasing_treat" && treatResult.chaseTarget) {
+          motionEngine.setTarget(treatResult.chaseTarget, "swimming", {
+            speed: treatResult.chaseSpeedPxPerSec ?? undefined,
+            durationSec: 1.5,
+          });
+        }
+      }
+
+      const treatsActive = treatManager.isActive();
       const event = mischiefScheduler.step({
         deltaMs,
         cursor: latestCursor,
         petPosition: motionEngine.getState(),
         bounds: motionEngine.getUsableBounds(),
-        paused: isDragging,
+        paused: isDragging || treatsActive,
       });
-      if (event && !isDragging) {
+      if (event && !isDragging && !treatsActive) {
         applyMischiefEvent(event);
       }
     },
@@ -274,18 +330,25 @@ async function bootstrap(): Promise<OverlayApp | null> {
       const hitbox = motionEngine.getHitbox();
       void syncHitbox(hitbox);
 
+      const treatState = treatManager.getState();
+      const treatExpression: AxolotlExpression | null =
+        treatState === "eating" ? "happy" : treatState === "chasing_treat" ? "curious" : null;
+      const isEating = !interactionController.isActive() && treatState === "eating";
+
       const effectiveExpression = interactionController.isActive()
         ? interactionController.getExpression()
-        : activeExpression;
+        : (treatExpression ?? activeExpression);
 
       clearScene();
       renderBubbles(ctx, bubbles, visibilityAlpha);
+      renderTreats(ctx, treatManager.getTreats(), visibilityAlpha, elapsedSeconds);
       renderAxolotl(ctx, motionState, {
         colorVariant: profile.colorVariant,
         visibilityAlpha,
         timeSeconds: elapsedSeconds,
         expression: effectiveExpression,
         isDragging,
+        isEating,
         grumpyIntensity: interactionController.getGrumpyIntensity(),
       });
       renderInteractionParticles(ctx, interactionParticles, visibilityAlpha);
@@ -293,6 +356,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     },
     onFocusModeIdle: () => {
       interactionController.reset();
+      treatManager.clear();
       interactionParticles = [];
       quickMenu.close();
       syncInteractiveLock();
@@ -326,6 +390,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
       activeExpression = "neutral";
       expressionRemainingMs = 0;
       interactionController.reset();
+      treatManager.clear();
       shakeDetector.reset();
       quickMenu.close();
       syncInteractiveLock();
@@ -364,7 +429,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
 
     const shake = shakeDetector.recordSample(latestCursor, timestampMs);
-    if (shake.summoned) {
+    if (shake.summoned && !treatManager.isActive()) {
       needyBubble = null;
       const summonEvent = mischiefScheduler.triggerSummon(
         latestCursor,
@@ -388,6 +453,10 @@ async function bootstrap(): Promise<OverlayApp | null> {
   await trayBridge.onChaosLevelChanged((chaosLevel) => {
     chaosSync.markExternalChaosLevel(chaosLevel);
     appState.setChaosLevel(chaosLevel);
+  });
+
+  await trayBridge.onFeedTreatRequested(() => {
+    spawnTreatFromUserAction();
   });
 
   canvas.addEventListener("pointerdown", (event) => {
@@ -501,6 +570,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     mischiefScheduler,
     shakeDetector,
     interactionController,
+    treatManager,
     updateLoop,
     canvasLoop,
   };

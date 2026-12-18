@@ -29,6 +29,7 @@ app/
 │   │   ├── state/          # Estado global da aplicação (ex.: Modo Foco, S01-AP-02)
 │   │   ├── motion/         # Motor de nado autônomo e limites da área útil (S01-AP-03)
 │   │   ├── mischief/       # Agendador de travessuras e chacoalhar do mouse (S01-AP-04)
+│   │   ├── treats/         # Sistema de petiscos e alimentação na tela (S02-AP-01)
 │   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar, S01-AP-05)
 │   ├── render/             # Renderização procedural Canvas 2D do Axolote, efeitos e menu rápido (S01-AP-03+)
 │   ├── main.ts             # Inicialização do canvas transparente, motor de nado e pontes Tauri/navegador
@@ -138,6 +139,11 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Controlador de interações (`app/src/core/interaction/petInteractionController.ts`):** `PetInteractionController` diferencia carinho (clique suave ou movimento contínuo sobre a hitbox → estado `petted` com expressão `happy`), cutucada repetida (4+ cliques em janela deslizante de 2 s → estado `grumpy_cute` com bochechas infladas e retorno suave ao normal) e arraste (`dragStart`, `dragMove`, `dragEnd` com bloqueio interativo durante o arraste, *clamp* dentro da área visível e retomada suave do nado via `PetMotionEngine.resumeSwimming`).
 - **Partículas e poses (`app/src/core/interaction/particles.ts`, `app/src/render/particles.ts`, `app/src/render/axolotl.ts`):** `renderInteractionParticles` desenha corações e brilhos em Canvas 2D durante o carinho, enquanto `renderAxolotl` exibe bochechas infladas em `grumpy_cute` e pose de segurado/balançando durante `isDragging`.
+
+## Sistema de petiscos e alimentação (S02-AP-01)
+
+- **Simulação pura (`app/src/core/treats/treatManager.ts`):** `TreatManager` gerencia até 3 petiscos ativos simultâneos (`Treat`), queda/flutuação suave dentro da área útil, seleção automática do petisco mais próximo e transição entre `chasing_treat` (`curious`) e `eating` (`happy`) com partículas de satisfação.
+- **Ações na bandeja e menu rápido (`app/src-tauri/src/tray.rs`, `app/src/core/state/trayBridge.ts`, `app/src/render/quickMenu.ts`, `app/src/render/treats.ts`):** a ação `"Dar petisco"` está disponível na bandeja do sistema (`"tray://feed-treat-requested"`, desabilitada durante o Modo Foco) e no menu de contexto de clique direito sobre o pet, com renderização procedural dos petiscos (`renderTreats`) e animação de mastigação feliz em `renderAxolotl`.
 
 ## Convenções do projeto
 

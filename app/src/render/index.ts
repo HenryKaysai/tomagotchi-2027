@@ -16,3 +16,4 @@ export {
 export { renderBubbles, renderNeedySpeechBubble } from "./effects.ts";
 export { renderInteractionParticles } from "./particles.ts";
 export { ChaosQuickMenu, type ChaosQuickMenuCallbacks } from "./quickMenu.ts";
+export { renderTreats } from "./treats.ts";

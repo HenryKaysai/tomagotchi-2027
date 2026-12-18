@@ -9,6 +9,7 @@ export interface AxolotlRenderOptions {
   expression?: AxolotlExpression | undefined;
   scale?: number | undefined;
   isDragging?: boolean | undefined;
+  isEating?: boolean | undefined;
   grumpyIntensity?: number | undefined;
 }
 
@@ -273,6 +274,7 @@ function drawFace(
   expression: AxolotlExpression,
   timeSeconds: number,
   grumpyIntensity: number,
+  isEating: boolean,
 ): void {
   const blinkCycle = timeSeconds % 4.2;
   const isBlinking = blinkCycle > 4.04;
@@ -316,7 +318,7 @@ function drawFace(
   const lookOffsetX = 0.55;
 
   for (const eye of eyePositions) {
-    if (isBlinking || expression === "happy") {
+    if (isBlinking || expression === "happy" || isEating) {
       ctx.beginPath();
       ctx.arc(eye.x, eye.y + 0.8, eye.r, Math.PI * 1.1, Math.PI * 1.9);
       ctx.lineWidth = 1.8;
@@ -364,6 +366,20 @@ function drawFace(
     return;
   }
 
+  if (isEating) {
+    // Happy rhythmic munching mouth while eating a treat
+    const chewPhase = (Math.sin(timeSeconds * 16) + 1) * 0.5;
+    const mouthHeight = 1.2 + chewPhase * 2.1;
+    ctx.beginPath();
+    ctx.ellipse(25.6, 3.6, 2.7, mouthHeight, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#fb7185";
+    ctx.fill();
+    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = palette.outline;
+    ctx.stroke();
+    return;
+  }
+
   // Gentle ":3" / happy smile
   ctx.beginPath();
   ctx.arc(23.5, 2.8, 2.2, 0.15, Math.PI - 0.15);
@@ -389,13 +405,16 @@ export function renderAxolotl(
   const scale = options.scale ?? 1;
   const expression = options.expression ?? "neutral";
   const isDragging = options.isDragging ?? false;
+  const isEating = options.isEating ?? false;
   const grumpyIntensity = options.grumpyIntensity ?? (expression === "grumpy_cute" ? 1 : 0);
   const speedRatio = isDragging ? 0.55 : clamp(state.speed / 110, 0, 1);
 
   const bobAmplitude = isDragging ? 1.4 : state.state === "floating" ? 2.6 : 1.3;
-  const bobOffset = isDragging
-    ? Math.sin(timeSeconds * 7.5) * bobAmplitude
-    : Math.sin(state.phase * 0.9) * bobAmplitude;
+  const eatingHop = isEating ? -Math.abs(Math.sin(timeSeconds * 9.5)) * 2.8 : 0;
+  const bobOffset =
+    (isDragging
+      ? Math.sin(timeSeconds * 7.5) * bobAmplitude
+      : Math.sin(state.phase * 0.9) * bobAmplitude) + eatingHop;
 
   const facingSign = state.facing >= 0 ? 1 : -1;
   const facingScaleX = facingSign * Math.max(0.22, Math.abs(state.facing));
@@ -444,7 +463,7 @@ export function renderAxolotl(
   drawGillCluster(ctx, palette, 12.5, -3.5, motionPhase, speedRatio, 1, 1);
 
   // Expressive face
-  drawFace(ctx, palette, state, expression, timeSeconds, grumpyIntensity);
+  drawFace(ctx, palette, state, expression, timeSeconds, grumpyIntensity, isEating);
 
   ctx.restore();
 }

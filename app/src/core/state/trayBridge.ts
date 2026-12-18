@@ -22,6 +22,7 @@ export interface TrayBridge {
   setChaosLevel(chaosLevel: ChaosLevel): Promise<ChaosLevel>;
   onFocusModeChanged(handler: (focusMode: boolean) => void): Promise<UnlistenFn>;
   onChaosLevelChanged(handler: (chaosLevel: ChaosLevel) => void): Promise<UnlistenFn>;
+  onFeedTreatRequested(handler: () => void): Promise<UnlistenFn>;
 }
 
 export class TauriTrayBridge implements TrayBridge {
@@ -46,6 +47,12 @@ export class TauriTrayBridge implements TrayBridge {
   async onChaosLevelChanged(handler: (chaosLevel: ChaosLevel) => void): Promise<UnlistenFn> {
     return listen<ChaosLevelEventPayload>("tray://chaos-level-changed", (event) => {
       handler(event.payload.chaosLevel);
+    });
+  }
+
+  async onFeedTreatRequested(handler: () => void): Promise<UnlistenFn> {
+    return listen("tray://feed-treat-requested", () => {
+      handler();
     });
   }
 }
@@ -76,6 +83,10 @@ export class BrowserFallbackTrayBridge implements TrayBridge {
   }
 
   async onChaosLevelChanged(_handler: (chaosLevel: ChaosLevel) => void): Promise<UnlistenFn> {
+    return () => {};
+  }
+
+  async onFeedTreatRequested(_handler: () => void): Promise<UnlistenFn> {
     return () => {};
   }
 }
