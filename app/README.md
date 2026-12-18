@@ -24,17 +24,21 @@ app/
 ├── index.html              # Ponto de entrada do overlay transparente
 ├── src/                    # Frontend TypeScript + Canvas 2D
 │   ├── core/               # Lógica pura de simulação (sem DOM, Canvas ou API de janela)
+│   │   ├── overlay/        # Click-through seletivo por hitbox e ponte com a janela nativa
 │   │   ├── storage/        # Schema, validação e fallback seguro do PetProfile
-│   │   ├── state/          # Estado global da aplicação (ex.: Modo Foco)
-│   │   ├── motion/         # Motor de nado autônomo e limites da área útil
-│   │   ├── mischief/       # Agendador de travessuras por Nível de Caos e detecção de chacoalhar
-│   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar)
-│   ├── render/             # Renderização procedural Canvas 2D (axolote, loop, efeitos, partículas)
+│   │   ├── state/          # Estado global da aplicação (ex.: Modo Foco, S01-AP-02)
+│   │   ├── motion/         # Motor de nado autônomo e limites da área útil (S01-AP-03)
+│   │   ├── mischief/       # Agendador de travessuras e chacoalhar do mouse (S01-AP-04)
+│   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar, S01-AP-05)
+│   ├── render/             # Renderização procedural Canvas 2D (S01-AP-03+)
+│   ├── main.ts             # Inicialização do canvas transparente e carga prévia do PetProfile
 │   └── **/__tests__/      # Testes unitários Vitest colocalizados aos módulos
 └── src-tauri/              # Backend nativo Rust (Tauri v2)
     ├── Cargo.toml          # Dependências Tauri v2 e plugins (ex.: tauri-plugin-autostart)
     ├── tauri.conf.json     # Janela overlay transparente, frameless, always-on-top e sem foco automático
-    └── src/                # Janela overlay, click-through seletivo, tray (bandeja), persistência em app_data_dir e testes cargo
+    ├── capabilities/       # Permissões ACL da janela principal (default.json)
+    ├── icons/              # Ícones PNG/ICO usados no bundle e janela
+    └── src/                # Janela overlay (overlay.rs), persistência JSON (storage.rs) e comandos (lib.rs)
 ```
 
 > **Separação entre simulação e renderização ([ADR-003](../decisions/ADR-003-estrategia-de-testes.md)):** toda regra de comportamento, física simplificada, colisões de borda, agendador e serialização fica em `app/src/core/` como funções/classes puras testáveis sem DOM/Canvas; `app/src/render/` apenas consome o estado calculado e desenha no Canvas 2D.
@@ -94,10 +98,11 @@ python3 .claude/skills/forge-run/scripts/suite.py --repo app build
 
 ```bash
 # Checagem estrita de tipos TypeScript
-npx --prefix app tsc --noEmit
+npm --prefix app run typecheck
 
 # Lint e formatação TypeScript (Biome)
-npx --prefix app biome check src
+npm --prefix app run lint
+npm --prefix app run format
 
 # Checagem de formatação Rust
 cargo fmt --manifest-path app/src-tauri/Cargo.toml --check
@@ -105,6 +110,13 @@ cargo fmt --manifest-path app/src-tauri/Cargo.toml --check
 # Lint estrito Rust (Clippy)
 cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 ```
+
+## Fundação nativa (S01-AP-01)
+
+- **Janela overlay (`app/src-tauri/tauri.conf.json`, `src/overlay.rs`):** transparente, sem bordas, `alwaysOnTop`, `skipTaskbar`, `focus: false`, ajustada à `work_area` do monitor principal e com evento `"overlay://bounds-changed"` ao alterar escala/resolução.
+- **Click-through seletivo:** inicia ignorando eventos de cursor (`set_ignore_cursor_events(true)`), monitora a posição global do cursor no backend Rust contra as hitboxes registradas e aceita bloqueio temporário durante arraste (`set_interactive_lock`).
+- **Comandos Tauri expostos:** `load_pet_profile`, `save_pet_profile`, `set_ignore_cursor_events`, `update_hitboxes`, `set_interactive_lock`, `sync_overlay_bounds`.
+- **Persistência local (`pet-profile.json` em `app_data_dir`):** schema `PetProfile` (`species`, `colorVariant`, `name`, `chaosLevel`, `autostart`, `version`) com valores padrão (`axolotl`, `pink`, `"Axolote"`, `normal`, `false`, `1`) e recuperação automática diante de JSON ausente ou corrompido.
 
 ## Convenções do projeto
 
