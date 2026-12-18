@@ -30,7 +30,7 @@ app/
 │   │   ├── motion/         # Motor de nado autônomo e limites da área útil (S01-AP-03)
 │   │   ├── mischief/       # Agendador de travessuras e chacoalhar do mouse (S01-AP-04)
 │   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar, S01-AP-05)
-│   ├── render/             # Renderização procedural Canvas 2D do Axolote e loop rAF (S01-AP-03+)
+│   ├── render/             # Renderização procedural Canvas 2D do Axolote, efeitos e menu rápido (S01-AP-03+)
 │   ├── main.ts             # Inicialização do canvas transparente, motor de nado e pontes Tauri/navegador
 │   └── **/__tests__/      # Testes unitários Vitest colocalizados aos módulos
 └── src-tauri/              # Backend nativo Rust (Tauri v2)
@@ -127,6 +127,12 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Simulação pura (`app/src/core/motion/petMotionEngine.ts`):** `PetMotionEngine` alterna entre os estados `swimming`, `floating` e `edge_peek` com curvas suaves de direção, orientação gradual (`facing` e `tilt`), desvio preventivo nas bordas, correção automática quando a área útil redimensiona e cálculo de hitbox dinâmica.
 - **Renderização Canvas 2D (`app/src/render/axolotl.ts`, `app/src/render/canvasLoop.ts`):** `renderAxolotl` desenha o Axolote em estilo ilustrado fofo com cauda sinuosa procedural, brânquias externas balançando e olhos expressivos com piscada natural (suportando variantes de cor do `PetProfile`); `PetCanvasLoop` gerencia o ciclo `requestAnimationFrame` com *delta time* limitado (máx. 100 ms) e sincronizado com o Modo Foco.
+
+## Motor de travessuras, bolhas e chamar com o mouse (S01-AP-04)
+
+- **Agendador por Nível de Caos (`app/src/core/mischief/mischiefScheduler.ts`):** `MischiefScheduler` regula frequência, distância do cursor e preferência pelas bordas segundo `CHAOS_PROFILES` (`calm`, `normal`, `mischievous`), disparando eventos `chase_cursor`, `cross_front_bubbles`, `edge_peek`, `needy_bubble` (após inatividade, sem punição, `RN-01`) e `summoned`. Alterações de `chaosLevel` via bandeja ou menu rápido de clique direito (`app/src/render/quickMenu.ts`) atualizam o agendador imediatamente e persistem no `PetProfile`.
+- **Detecção de chamar com o mouse (`app/src/core/mischief/mouseShakeDetector.ts`):** `MouseShakeDetector` identifica reversões rápidas do ponteiro dentro da janela temporal (filtrando movimentos lineares, curvos ou micro-tremores) e dispara `summoned` mesmo em `calm`, recebendo coordenadas globais do cursor via `"overlay://cursor-moved"` (`app/src-tauri/src/overlay.rs`) quando a janela está em *click-through*.
+- **Efeitos visuais (`app/src/core/mischief/bubbles.ts`, `app/src/render/effects.ts`):** partículas de bolhas (`BubbleParticle`) que sobem com oscilação suave e balãozinho carente em pt-BR (`NeedyBubbleState`) posicionado sobre o pet dentro da área visível.
 
 ## Convenções do projeto
 

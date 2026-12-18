@@ -4,6 +4,7 @@ export {
   computeUsableBounds,
   DEFAULT_EDGE_MARGIN,
   DEFAULT_PET_SIZE,
+  type EdgeSide,
   type MotionBounds,
   type MotionPoint,
   type PetMotionBehaviorState,
@@ -11,5 +12,6 @@ export {
   type PetMotionEngineOptions,
   type PetMotionState,
   type PetSize,
+  type SetTargetOptions,
   type UsableMotionBounds,
 } from "./petMotionEngine.ts";

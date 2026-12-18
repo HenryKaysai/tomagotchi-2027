@@ -13,3 +13,5 @@ export {
   resizeHiDpiCanvas,
   type ViewportSize,
 } from "./canvasLoop.ts";
+export { renderBubbles, renderNeedySpeechBubble } from "./effects.ts";
+export { ChaosQuickMenu, type ChaosQuickMenuCallbacks } from "./quickMenu.ts";

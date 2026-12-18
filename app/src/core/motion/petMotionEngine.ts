@@ -70,7 +70,13 @@ const BORDER_AVOIDANCE_STRENGTH = 140;
 const SWIM_ARRIVAL_RADIUS = 24;
 const EDGE_ARRIVAL_RADIUS = 20;
 
-type EdgeSide = "left" | "right" | "top" | "bottom";
+export type EdgeSide = "left" | "right" | "top" | "bottom";
+
+export interface SetTargetOptions {
+  speed?: number | undefined;
+  durationSec?: number | undefined;
+  edgeSide?: EdgeSide | undefined;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -245,12 +251,22 @@ export class PetMotionEngine {
     this.clampOutwardVelocity();
   }
 
-  setTarget(target: MotionPoint | null, nextState?: PetMotionBehaviorState): void {
+  setTarget(
+    target: MotionPoint | null,
+    nextState?: PetMotionBehaviorState,
+    options?: SetTargetOptions,
+  ): void {
     if (nextState) {
       this.state = nextState;
       this.edgeLingering = false;
-      this.activePeekSide = null;
-      this.stateRemainingSec = this.randomRange(2.4, 4.8);
+      this.activePeekSide = nextState === "edge_peek" ? (options?.edgeSide ?? null) : null;
+      this.stateRemainingSec =
+        options?.durationSec && Number.isFinite(options.durationSec) && options.durationSec > 0
+          ? options.durationSec
+          : this.randomRange(2.4, 4.8);
+    }
+    if (options?.speed && Number.isFinite(options.speed) && options.speed > 0) {
+      this.desiredSpeed = options.speed;
     }
     this.target = target ? clampPointToUsableBounds(target, this.usableBounds) : null;
   }

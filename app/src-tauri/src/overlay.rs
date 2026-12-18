@@ -28,6 +28,13 @@ impl HitboxRect {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CursorMovedPayload {
+    pub x: f64,
+    pub y: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkAreaBounds {
@@ -132,6 +139,16 @@ impl OverlayRuntimeState {
     pub fn set_focus_mode_paused(&mut self, paused: bool) -> Option<bool> {
         self.focus_mode_paused = paused;
         self.recompute_ignore_cursor()
+    }
+
+    #[must_use]
+    pub fn logical_cursor(&self) -> Option<(f64, f64)> {
+        self.last_logical_cursor
+    }
+
+    #[must_use]
+    pub fn is_focus_mode_paused(&self) -> bool {
+        self.focus_mode_paused
     }
 
     pub fn evaluate_physical_cursor(&mut self, physical_x: f64, physical_y: f64) -> Option<bool> {
@@ -254,6 +271,7 @@ pub fn spawn_cursor_tracker<R: Runtime>(app: tauri::AppHandle<R>) {
         .name("overlay-cursor-tracker".to_string())
         .spawn(move || {
             let mut ticks: u32 = 0;
+            let mut last_emitted_cursor: Option<(f64, f64)> = None;
 
             loop {
                 std::thread::sleep(CURSOR_POLL_INTERVAL);
@@ -270,15 +288,38 @@ pub fn spawn_cursor_tracker<R: Runtime>(app: tauri::AppHandle<R>) {
                 }
 
                 if let Ok(cursor) = window.cursor_position() {
-                    let next_ignore = {
+                    let (next_ignore, logical_cursor, focus_paused) = {
                         let Ok(mut guard) = state.0.lock() else {
                             continue;
                         };
-                        guard.evaluate_physical_cursor(cursor.x, cursor.y)
+                        let next_ignore = guard.evaluate_physical_cursor(cursor.x, cursor.y);
+                        (
+                            next_ignore,
+                            guard.logical_cursor(),
+                            guard.is_focus_mode_paused(),
+                        )
                     };
 
                     if let Some(ignore) = next_ignore {
                         let _ = window.set_ignore_cursor_events(ignore);
+                    }
+
+                    if !focus_paused {
+                        if let Some((lx, ly)) = logical_cursor {
+                            let moved_enough = match last_emitted_cursor {
+                                Some((px, py)) => {
+                                    (lx - px).abs() >= 1.0 || (ly - py).abs() >= 1.0
+                                }
+                                None => true,
+                            };
+                            if moved_enough {
+                                last_emitted_cursor = Some((lx, ly));
+                                let _ = window.emit(
+                                    "overlay://cursor-moved",
+                                    CursorMovedPayload { x: lx, y: ly },
+                                );
+                            }
+                        }
                     }
                 }
             }
