@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  type CircleHitbox,
   ClickThroughController,
+  circleToHitboxRect,
   clampPointToBounds,
   type HitboxRect,
+  isPointInAnyCircleHitbox,
   isPointInAnyHitbox,
+  isPointInCircleHitbox,
   isPointInHitbox,
 } from "../index.ts";
 
@@ -106,5 +110,35 @@ describe("ClickThroughController", () => {
       ignoreCursor: true,
       changed: false,
     });
+  });
+
+  it("handles circular hitboxes for bubbles without blocking surrounding empty space", () => {
+    const bubbleCircle: CircleHitbox = { x: 400, y: 300, radius: 16 };
+    expect(isPointInCircleHitbox({ x: 410, y: 305 }, bubbleCircle)).toBe(true);
+    expect(isPointInCircleHitbox({ x: 414, y: 314 }, bubbleCircle)).toBe(false);
+    expect(isPointInAnyCircleHitbox({ x: 400, y: 316 }, [bubbleCircle])).toBe(true);
+    expect(circleToHitboxRect(bubbleCircle)).toEqual({
+      x: 384,
+      y: 284,
+      width: 32,
+      height: 32,
+    });
+
+    const controller = new ClickThroughController({ padding: 10 });
+    controller.setHitboxes([{ x: 50, y: 50, width: 120, height: 84 }]);
+    controller.setCircleHitboxes([bubbleCircle]);
+
+    expect(controller.getInteractiveHitboxRects()).toHaveLength(2);
+    expect(controller.evaluateCursor({ x: 405, y: 302 })).toEqual({
+      ignoreCursor: false,
+      changed: true,
+    });
+    expect(controller.evaluateCursor({ x: 414, y: 314 })).toEqual({
+      ignoreCursor: true,
+      changed: true,
+    });
+
+    controller.reset();
+    expect(controller.getCircleHitboxes()).toHaveLength(0);
   });
 });

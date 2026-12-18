@@ -10,6 +10,12 @@ export interface HitboxRect {
   height: number;
 }
 
+export interface CircleHitbox {
+  x: number;
+  y: number;
+  radius: number;
+}
+
 export interface WorkAreaBounds {
   x: number;
   y: number;
@@ -61,6 +67,50 @@ export function isPointInAnyHitbox(
   return false;
 }
 
+export function isValidCircleHitbox(circle: CircleHitbox): boolean {
+  return (
+    Number.isFinite(circle.x) &&
+    Number.isFinite(circle.y) &&
+    Number.isFinite(circle.radius) &&
+    circle.radius > 0
+  );
+}
+
+export function isPointInCircleHitbox(point: Point, circle: CircleHitbox, padding = 0): boolean {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !isValidCircleHitbox(circle)) {
+    return false;
+  }
+
+  const safePadding = Number.isFinite(padding) && padding > 0 ? padding : 0;
+  const effectiveRadius = circle.radius + safePadding;
+  const dx = point.x - circle.x;
+  const dy = point.y - circle.y;
+
+  return dx * dx + dy * dy <= effectiveRadius * effectiveRadius;
+}
+
+export function isPointInAnyCircleHitbox(
+  point: Point,
+  circles: readonly CircleHitbox[],
+  padding = 0,
+): boolean {
+  for (const circle of circles) {
+    if (isPointInCircleHitbox(point, circle, padding)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function circleToHitboxRect(circle: CircleHitbox): HitboxRect {
+  return {
+    x: circle.x - circle.radius,
+    y: circle.y - circle.radius,
+    width: circle.radius * 2,
+    height: circle.radius * 2,
+  };
+}
+
 export function clampPointToBounds(point: Point, width: number, height: number, margin = 0): Point {
   const safeMargin = Number.isFinite(margin) && margin > 0 ? margin : 0;
   const minX = Math.min(safeMargin, width / 2);
@@ -76,15 +126,19 @@ export function clampPointToBounds(point: Point, width: number, height: number, 
 
 export class ClickThroughController {
   private readonly padding: number;
+  private readonly circlePadding: number;
   private ignoreCursor = true;
   private lockedInteractive = false;
   private focusModePaused = false;
   private hitboxes: HitboxRect[] = [];
+  private circleHitboxes: CircleHitbox[] = [];
   private lastCursor: Point | null = null;
 
-  constructor(options?: { padding?: number }) {
+  constructor(options?: { padding?: number; circlePadding?: number }) {
     const padding = options?.padding ?? 0;
+    const circlePadding = options?.circlePadding ?? 0;
     this.padding = Number.isFinite(padding) && padding > 0 ? padding : 0;
+    this.circlePadding = Number.isFinite(circlePadding) && circlePadding > 0 ? circlePadding : 0;
   }
 
   isIgnoringCursor(): boolean {
@@ -107,6 +161,21 @@ export class ClickThroughController {
     this.hitboxes = hitboxes.filter(isValidHitbox).map((box) => ({ ...box }));
   }
 
+  getCircleHitboxes(): readonly CircleHitbox[] {
+    return this.circleHitboxes;
+  }
+
+  setCircleHitboxes(circles: readonly CircleHitbox[]): void {
+    this.circleHitboxes = circles.filter(isValidCircleHitbox).map((circle) => ({ ...circle }));
+  }
+
+  getInteractiveHitboxRects(): HitboxRect[] {
+    return [
+      ...this.hitboxes.map((box) => ({ ...box })),
+      ...this.circleHitboxes.map(circleToHitboxRect),
+    ];
+  }
+
   setLockedInteractive(locked: boolean): CursorEvaluation {
     this.lockedInteractive = locked;
     return this.recompute(this.lastCursor);
@@ -127,6 +196,7 @@ export class ClickThroughController {
     this.lockedInteractive = false;
     this.focusModePaused = false;
     this.hitboxes = [];
+    this.circleHitboxes = [];
     this.lastCursor = null;
   }
 
@@ -141,7 +211,9 @@ export class ClickThroughController {
     } else if (cursor === null) {
       nextIgnore = true;
     } else {
-      nextIgnore = !isPointInAnyHitbox(cursor, this.hitboxes, this.padding);
+      const overRect = isPointInAnyHitbox(cursor, this.hitboxes, this.padding);
+      const overCircle = isPointInAnyCircleHitbox(cursor, this.circleHitboxes, this.circlePadding);
+      nextIgnore = !(overRect || overCircle);
     }
 
     this.ignoreCursor = nextIgnore;

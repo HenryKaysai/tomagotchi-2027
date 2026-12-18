@@ -1,5 +1,14 @@
 export {
+  BubbleSystem,
+  type BubbleSystemOptions,
   createNeedyBubbleState,
+  DEFAULT_BUBBLE_TOP_FADE_DISTANCE_PX,
+  DEFAULT_INTERACTIVE_BUBBLE_MAX_LIFETIME_MS,
+  DEFAULT_INTERACTIVE_BUBBLE_MAX_RADIUS_PX,
+  DEFAULT_INTERACTIVE_BUBBLE_MAX_SPEED_PX_PER_SEC,
+  DEFAULT_INTERACTIVE_BUBBLE_MIN_RADIUS_PX,
+  DEFAULT_INTERACTIVE_BUBBLE_MIN_SPEED_PX_PER_SEC,
+  isPointInBubble,
   type SpawnBubblesOptions,
   spawnBubbles,
   stepBubbles,
@@ -23,7 +32,10 @@ export {
   type MouseShakeResult,
 } from "./mouseShakeDetector.ts";
 export type {
+  Bubble,
   BubbleParticle,
+  BubblePopResult,
+  BubbleSplashParticle,
   ChaosProfile,
   MischiefEvent,
   MischiefKind,

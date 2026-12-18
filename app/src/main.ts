@@ -6,14 +6,12 @@ import {
   stepInteractionParticles,
 } from "./core/interaction/index.ts";
 import {
-  type BubbleParticle,
+  BubbleSystem,
   createNeedyBubbleState,
   type MischiefEvent,
   MischiefScheduler,
   MouseShakeDetector,
   type NeedyBubbleState,
-  spawnBubbles,
-  stepBubbles,
   stepNeedyBubble,
 } from "./core/mischief/index.ts";
 import { DEFAULT_PET_SIZE, type MotionPoint, PetMotionEngine } from "./core/motion/index.ts";
@@ -42,6 +40,7 @@ import {
   ChaosQuickMenu,
   PetCanvasLoop,
   renderAxolotl,
+  renderBubbleSplashParticles,
   renderBubbles,
   renderInteractionParticles,
   renderNeedySpeechBubble,
@@ -61,6 +60,7 @@ interface OverlayApp {
   shakeDetector: MouseShakeDetector;
   interactionController: PetInteractionController;
   treatManager: TreatManager;
+  bubbleSystem: BubbleSystem;
   updateLoop: UpdateLoopCoordinator;
   canvasLoop: PetCanvasLoop;
 }
@@ -82,6 +82,23 @@ function hitboxMovedEnough(next: HitboxRect, prev: HitboxRect | null): boolean {
     next.width !== prev.width ||
     next.height !== prev.height
   );
+}
+
+function hitboxesChangedEnough(
+  next: readonly HitboxRect[],
+  prev: readonly HitboxRect[] | null,
+): boolean {
+  if (!prev || next.length !== prev.length) {
+    return true;
+  }
+  for (let i = 0; i < next.length; i++) {
+    const nextBox = next[i];
+    const prevBox = prev[i];
+    if (!nextBox || !prevBox || hitboxMovedEnough(nextBox, prevBox)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function bootstrap(): Promise<OverlayApp | null> {
@@ -129,9 +146,9 @@ async function bootstrap(): Promise<OverlayApp | null> {
   const treatManager = new TreatManager();
 
   let elapsedSeconds = 0;
-  let lastSyncedHitbox: HitboxRect | null = null;
+  let lastSyncedHitboxes: HitboxRect[] | null = null;
   let latestCursor: MotionPoint | null = null;
-  let bubbles: BubbleParticle[] = [];
+  const bubbleSystem = new BubbleSystem();
   let interactionParticles: InteractionParticle[] = [];
   let needyBubble: NeedyBubbleState | null = null;
   let activeExpression: AxolotlExpression = "neutral";
@@ -158,8 +175,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
 
     if (event.emitBubblesCount > 0) {
       const currentPet = motionEngine.getState();
-      const spawned = spawnBubbles({ x: currentPet.x, y: currentPet.y }, event.emitBubblesCount);
-      bubbles = [...bubbles, ...spawned].slice(-48);
+      bubbleSystem.spawn({ x: currentPet.x, y: currentPet.y }, event.emitBubblesCount);
+      void syncHitboxes(motionEngine.getHitbox(), true);
     }
 
     if (event.speechText) {
@@ -170,11 +187,13 @@ async function bootstrap(): Promise<OverlayApp | null> {
     expressionRemainingMs = event.durationMs;
   };
 
-  const syncHitbox = async (hitbox: HitboxRect, force = false): Promise<void> => {
+  const syncHitboxes = async (hitbox: HitboxRect, force = false): Promise<void> => {
     clickThrough.setHitboxes([hitbox]);
-    if (force || hitboxMovedEnough(hitbox, lastSyncedHitbox)) {
-      lastSyncedHitbox = { ...hitbox };
-      await overlayBridge.updateHitboxes([hitbox]);
+    clickThrough.setCircleHitboxes(bubbleSystem.getCircleHitboxes());
+    const nextHitboxes = clickThrough.getInteractiveHitboxRects();
+    if (force || hitboxesChangedEnough(nextHitboxes, lastSyncedHitboxes)) {
+      lastSyncedHitboxes = nextHitboxes.map((box) => ({ ...box }));
+      await overlayBridge.updateHitboxes(nextHitboxes);
     }
   };
 
@@ -207,7 +226,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
       syncInteractiveLock();
       if (result.position) {
         motionEngine.setPosition(result.position.x, result.position.y);
-        void syncHitbox(motionEngine.getHitbox(), result.event === "dragStart");
+        void syncHitboxes(motionEngine.getHitbox(), result.event === "dragStart");
       }
       return;
     }
@@ -215,7 +234,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     if (result.event === "dragEnd") {
       motionEngine.resumeSwimming(result.position ?? undefined);
       syncInteractiveLock();
-      void syncHitbox(motionEngine.getHitbox(), true);
+      void syncHitboxes(motionEngine.getHitbox(), true);
       return;
     }
 
@@ -275,7 +294,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     onSchedulerTick: ({ deltaMs }) => {
       interactionController.step(deltaMs);
       interactionParticles = stepInteractionParticles(interactionParticles, deltaMs);
-      bubbles = stepBubbles(bubbles, deltaMs);
+      bubbleSystem.step(deltaMs);
       needyBubble = stepNeedyBubble(needyBubble, deltaMs);
 
       if (expressionRemainingMs > 0) {
@@ -328,7 +347,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
       const isDragging = interactionController.isDragging();
       const motionState = isDragging ? motionEngine.getState() : motionEngine.step(deltaMs);
       const hitbox = motionEngine.getHitbox();
-      void syncHitbox(hitbox);
+      void syncHitboxes(hitbox);
 
       const treatState = treatManager.getState();
       const treatExpression: AxolotlExpression | null =
@@ -340,7 +359,6 @@ async function bootstrap(): Promise<OverlayApp | null> {
         : (treatExpression ?? activeExpression);
 
       clearScene();
-      renderBubbles(ctx, bubbles, visibilityAlpha);
       renderTreats(ctx, treatManager.getTreats(), visibilityAlpha, elapsedSeconds);
       renderAxolotl(ctx, motionState, {
         colorVariant: profile.colorVariant,
@@ -351,15 +369,19 @@ async function bootstrap(): Promise<OverlayApp | null> {
         isEating,
         grumpyIntensity: interactionController.getGrumpyIntensity(),
       });
+      renderBubbles(ctx, bubbleSystem.getBubbles(), visibilityAlpha);
+      renderBubbleSplashParticles(ctx, bubbleSystem.getSplashParticles(), visibilityAlpha);
       renderInteractionParticles(ctx, interactionParticles, visibilityAlpha);
       renderNeedySpeechBubble(ctx, motionState, needyBubble, viewport, visibilityAlpha);
     },
     onFocusModeIdle: () => {
       interactionController.reset();
       treatManager.clear();
+      bubbleSystem.clear();
       interactionParticles = [];
       quickMenu.close();
       syncInteractiveLock();
+      void syncHitboxes(motionEngine.getHitbox(), true);
       clearScene();
     },
   });
@@ -384,7 +406,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
 
     if (snapshot.focusMode) {
-      bubbles = [];
+      bubbleSystem.clear();
+      lastSyncedHitboxes = null;
       interactionParticles = [];
       needyBubble = null;
       activeExpression = "neutral";
@@ -397,12 +420,13 @@ async function bootstrap(): Promise<OverlayApp | null> {
       canvasLoop.stop();
       canvasLoop.clear();
     } else {
+      void syncHitboxes(motionEngine.getHitbox(), true);
       canvasLoop.start();
     }
   });
 
   await overlayBridge.syncBounds();
-  await syncHitbox(motionEngine.getHitbox(), true);
+  await syncHitboxes(motionEngine.getHitbox(), true);
 
   if (appState.isFocusMode()) {
     const focusEvaluation = clickThrough.setFocusModePaused(true);
@@ -418,7 +442,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
   const handleViewportResize = (): void => {
     viewport = canvasLoop.resize();
     motionEngine.setBounds(viewport);
-    void syncHitbox(motionEngine.getHitbox(), true);
+    void syncHitboxes(motionEngine.getHitbox(), true);
     canvasLoop.renderSingleFrame(0);
   };
 
@@ -466,6 +490,33 @@ async function bootstrap(): Promise<OverlayApp | null> {
 
     const point = { x: event.clientX, y: event.clientY };
     const hitbox = motionEngine.getHitbox();
+
+    const popResult = bubbleSystem.popAtPoint(point);
+    if (popResult.popped && popResult.bubble) {
+      mischiefScheduler.notifyUserInteraction();
+      needyBubble = null;
+      if (!interactionController.isDragging() && !treatManager.isActive()) {
+        const currentPet = motionEngine.getState();
+        const distanceToBubble = Math.hypot(
+          popResult.bubble.x - currentPet.x,
+          popResult.bubble.y - currentPet.y,
+        );
+        activeExpression = distanceToBubble > 90 ? "curious" : "happy";
+        expressionRemainingMs = 900;
+        motionEngine.setTarget({ x: popResult.bubble.x, y: popResult.bubble.y }, "swimming", {
+          speed: 95,
+          durationSec: 0.7,
+        });
+      }
+
+      void syncHitboxes(hitbox, true);
+      const evaluation = clickThrough.evaluateCursor(point);
+      if (evaluation.changed) {
+        void overlayBridge.setIgnoreCursorEvents(evaluation.ignoreCursor);
+      }
+      return;
+    }
+
     if (!isPointInAnyHitbox(point, [hitbox], HITBOX_PADDING)) {
       return;
     }
@@ -544,7 +595,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     if (wasDragging) {
       motionEngine.resumeSwimming();
       syncInteractiveLock();
-      void syncHitbox(motionEngine.getHitbox(), true);
+      void syncHitboxes(motionEngine.getHitbox(), true);
     }
   });
 
@@ -553,7 +604,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
       return;
     }
     const point = { x: event.clientX, y: event.clientY };
-    if (!isPointInAnyHitbox(point, clickThrough.getHitboxes(), HITBOX_PADDING)) {
+    if (!isPointInAnyHitbox(point, [motionEngine.getHitbox()], HITBOX_PADDING)) {
       return;
     }
     event.preventDefault();
@@ -571,6 +622,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     shakeDetector,
     interactionController,
     treatManager,
+    bubbleSystem,
     updateLoop,
     canvasLoop,
   };

@@ -40,6 +40,28 @@ export interface BubbleParticle {
   lifetimeMs: number;
   wobblePhase: number;
   wobbleAmplitude: number;
+  popped: boolean;
+}
+
+export type Bubble = BubbleParticle;
+
+export interface BubbleSplashParticle {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  alpha: number;
+  ageMs: number;
+  lifetimeMs: number;
+  color: string;
+}
+
+export interface BubblePopResult {
+  popped: boolean;
+  bubble: Bubble | null;
+  splashParticles: BubbleSplashParticle[];
 }
 
 export interface NeedyBubbleState {

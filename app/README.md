@@ -145,6 +145,11 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 - **Simulação pura (`app/src/core/treats/treatManager.ts`):** `TreatManager` gerencia até 3 petiscos ativos simultâneos (`Treat`), queda/flutuação suave dentro da área útil, seleção automática do petisco mais próximo e transição entre `chasing_treat` (`curious`) e `eating` (`happy`) com partículas de satisfação.
 - **Ações na bandeja e menu rápido (`app/src-tauri/src/tray.rs`, `app/src/core/state/trayBridge.ts`, `app/src/render/quickMenu.ts`, `app/src/render/treats.ts`):** a ação `"Dar petisco"` está disponível na bandeja do sistema (`"tray://feed-treat-requested"`, desabilitada durante o Modo Foco) e no menu de contexto de clique direito sobre o pet, com renderização procedural dos petiscos (`renderTreats`) e animação de mastigação feliz em `renderAxolotl`.
 
+## Bolhas estouráveis com hitbox dinâmica (S02-AP-02)
+
+- **Ciclo de vida e hit-testing (`app/src/core/mischief/bubbles.ts`, `app/src/core/overlay/clickThrough.ts`):** `BubbleSystem` gerencia bolhas clicáveis (`Bubble`) com subida suave, desvanecimento gradual próximo ao topo, descarte automático fora da tela sem acúmulo de memória, detecção circular (`isPointInBubble` / `isPointInCircleHitbox`) e emissão de partículas de respingo (`BubbleSplashParticle`).
+- **Click-through seletivo e reação (`app/src/render/effects.ts`, `app/src/main.ts`):** `ClickThroughController` inclui as hitboxes circulares das bolhas ativas (`setCircleHitboxes` / `getInteractiveHitboxRects`) para que apenas o pet e as bolhas interceptem cliques; ao clicar em uma bolha, `renderBubbleSplashParticles` desenha o respingo e o pet olha/reage brevemente com expressão `curious` ou `happy`.
+
 ## Convenções do projeto
 
 - **Idioma ([ADR-002](../decisions/ADR-002-organizacao-do-repositorio.md), [ADR-004](../decisions/ADR-004-qualidade-e-ferramentas.md)):** identificadores, arquivos de código, campos JSON, rotas/comandos e comentários técnicos em inglês (`en`); textos exibidos ao usuário e documentação em português do Brasil (`pt-BR`).

@@ -1,4 +1,8 @@
-import type { BubbleParticle, NeedyBubbleState } from "../core/mischief/index.ts";
+import type {
+  BubbleParticle,
+  BubbleSplashParticle,
+  NeedyBubbleState,
+} from "../core/mischief/index.ts";
 import type { MotionPoint } from "../core/motion/index.ts";
 import type { ViewportSize } from "./canvasLoop.ts";
 
@@ -47,6 +51,45 @@ export function renderBubbles(
     );
     ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
     ctx.fill();
+
+    // Subtle secondary crescent highlight on larger bubbles
+    if (bubble.radius >= 9) {
+      ctx.beginPath();
+      ctx.arc(bubble.x, bubble.y, bubble.radius * 0.68, Math.PI * 0.15, Math.PI * 0.45);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function renderBubbleSplashParticles(
+  ctx: CanvasRenderingContext2D,
+  particles: readonly BubbleSplashParticle[],
+  visibilityAlpha = 1,
+): void {
+  const baseAlpha = clamp(visibilityAlpha, 0, 1);
+  if (baseAlpha <= 0 || particles.length === 0) {
+    return;
+  }
+
+  ctx.save();
+  for (const particle of particles) {
+    const alpha = clamp(particle.alpha * baseAlpha, 0, 1);
+    if (alpha <= 0.01 || particle.radius <= 0.3) {
+      continue;
+    }
+
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
+    ctx.fillStyle = particle.color;
+    ctx.fill();
+
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.stroke();
   }
   ctx.restore();
 }
