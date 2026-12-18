@@ -3,7 +3,7 @@
 > **Objetivo:** Dar vida ao pet com nado orgânico, travessuras configuráveis que "incomodam" de forma divertida na tela, carinho, arraste e alimentação com petiscos.
 > **Requisitos:** RF-003 · RF-004 · RF-005 · RF-006 · RF-007 · RF-013 · RF-014 · RF-015 · RF-016 · RNF-001 · RNF-003 · RN-01 · RN-02 · RN-03 · RN-06
 > **Decisões:** [ADR-001](../../decisions/ADR-001-stack-e-motor-desktop.md), [ADR-003](../../decisions/ADR-003-estrategia-de-testes.md)
-> **Prioridade:** 2 · **Status:** em andamento · **Sprint:** S01, S02
+> **Prioridade:** 2 · **Status:** entregue · **Sprint:** S01, S02
 
 ## 1. Por que este épico
 É o coração do pedido original ("só quero que ele me incomode na tela"). Transforma o overlay em um companheiro aquático carismático, reativo e divertido de observar e cutucar durante o dia.
@@ -25,9 +25,9 @@
 | UC-02.01 | Nadar de forma autônoma respeitando limites da tela | Usuário do PC | RF-003, RNF-001, RNF-003 | app | feito |
 | UC-02.02 | Incomodar o usuário conforme o Nível de Caos e responder ao chamar com o mouse | Usuário do PC | RF-004, RF-007, RF-014, RN-01, RN-02, RN-03 | app | feito |
 | UC-02.03 | Fazer carinho, cutucar e arrastar o pet pela tela | Usuário do PC | RF-005, RF-015, RN-01 | app | feito |
-| UC-02.04 | Soltar petisco e alimentar o pet | Usuário do PC | RF-006, RN-01, RN-06 | app | pendente |
-| UC-02.05 | Estourar bolhas soltas pelo pet na tela | Usuário do PC | RF-013, RN-01, RN-02 | app | pendente |
-| UC-02.06 | Pousar e espiar sobre o topo da janela ativa | Usuário do PC | RF-016, RN-02, RN-03 | app | pendente |
+| UC-02.04 | Soltar petisco e alimentar o pet | Usuário do PC | RF-006, RN-01, RN-06 | app | feito |
+| UC-02.05 | Estourar bolhas soltas pelo pet na tela | Usuário do PC | RF-013, RN-01, RN-02 | app | feito |
+| UC-02.06 | Pousar e espiar sobre o topo da janela ativa | Usuário do PC | RF-016, RN-02, RN-03 | app | feito |
 
 ## 4. Detalhe dos casos de uso
 

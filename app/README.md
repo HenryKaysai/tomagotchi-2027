@@ -115,6 +115,68 @@ cargo fmt --manifest-path app/src-tauri/Cargo.toml --check
 cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 ```
 
+## Empacotamento e entrega no Windows 10/11 (`RNF-002`)
+
+O alvo principal de distribuição do MVP é **Windows 10/11 (x64)** via instalador gerado pelo **Tauri v2** (`app/src-tauri/tauri.conf.json` com `bundle.active = true` e `targets = "all"`). Execute o empacotamento nativamente em uma máquina Windows para gerar os binários e instaladores finais.
+
+### 1. Pré-requisitos de build no Windows
+
+- **Node.js (LTS)** e `npm`
+- **Rust** via `rustup` com toolchain MSVC (`x86_64-pc-windows-msvc`)
+- **Microsoft C++ Build Tools** (*Desktop development with C++*)
+- **Microsoft Edge WebView2 Runtime** (nativo no Windows 11 e atualizado na maioria das instalações do Windows 10)
+
+### 2. Geração do executável e dos instaladores
+
+Execute os comandos a partir da raiz do repositório (`tomagotchi-2027`):
+
+```powershell
+# 1. Instalar dependências do frontend
+npm --prefix app install
+
+# 2. (Opcional) Validar qualidade, build e testes unitários antes de empacotar
+npm --prefix app run typecheck
+npm --prefix app run lint
+npm --prefix app run test -- --run
+cargo test --manifest-path app/src-tauri/Cargo.toml
+
+# 3. Gerar executável portátil e instaladores Windows (.exe NSIS e .msi)
+npm --prefix app run tauri build
+```
+
+Para gerar apenas um formato específico de instalador:
+
+```powershell
+# Apenas instalador NSIS (.exe)
+npm --prefix app run tauri build -- --bundles nsis
+
+# Apenas pacote Windows Installer (.msi)
+npm --prefix app run tauri build -- --bundles msi
+```
+
+**Artefatos gerados em `app/src-tauri/target/release/`:**
+- **Executável portátil:** `tomagotchi-2027.exe`
+- **Instalador NSIS (recomendado para entrega direta, `PC-004`):** `bundle/nsis/tomagotchi-2027_0.1.0_x64-setup.exe`
+- **Instalador MSI:** `bundle/msi/tomagotchi-2027_0.1.0_x64_en-US.msi`
+
+### 3. Instalação e execução na máquina de destino
+
+1. Copie o instalador (`tomagotchi-2027_0.1.0_x64-setup.exe` ou `.msi`) para o PC com **Windows 10/11**. Não é necessário instalar Node.js, Rust ou ferramentas de desenvolvimento na máquina da usuária final (`RNF-002`).
+2. Caso o **Windows Defender SmartScreen** exiba aviso por se tratar de build local ainda sem certificado de assinatura digital, clique em **Mais informações** → **Executar assim mesmo**.
+3. Conclua o assistente de instalação (se o **WebView2 Runtime** estiver ausente em versões antigas do Windows 10, o instalador Tauri realiza o download/instalação automática do bootstrapper).
+4. Ao iniciar, o aplicativo abre sem ícone na barra de tarefas, exibe o pet sobre a área útil e cria o ícone na área de notificação (bandeja do sistema). As preferências locais são salvas em `%APPDATA%\com.henrykaysai.tomagotchi2027\pet-profile.json`.
+
+### 4. Checklist de verificação manual (Windows 10/11 e desktop)
+
+Antes de entregar o instalador ou validar uma release, confira os itens abaixo em desktop real:
+
+- [ ] **Transparência e overlay:** a janela abre sem bordas ou barra de título, transparente, *always-on-top*, sem aparecer na barra de tarefas e sem roubar foco ao digitar em outro aplicativo (ex.: navegador ou editor de texto).
+- [ ] ***Click-through* seletivo:** cliques em áreas vazias fora do pet e fora das bolhas atingem normalmente as janelas abaixo; apenas o corpo do pet, bolhas clicáveis e menu rápido de clique direito interceptam o cursor; ao arrastar o pet rapidamente sobre outras janelas e soltar, o cursor não perde captura e o *click-through* volta a liberar cliques externos.
+- [ ] **Bandeja do sistema e Modo Foco:** ícone aparece na bandeja com tooltip exibindo o nome do pet e menu completo em pt-BR (`"Dar petisco"`, `"Modo Foco (pausar)"`, `"Nível de Caos"` com `"Calmo"`, `"Normal"`, `"Travesso"`, `"Configurações"`, `"Sair"`). Ativar `"Modo Foco (pausar)"` oculta o pet, desabilita `"Dar petisco"` na bandeja e libera cliques em toda a tela; desmarcar retoma o nado suavemente. Clicar em `"Sair"` encerra o processo de forma limpa preservando `pet-profile.json` sem arquivos `.tmp` residuais.
+- [ ] **Espécies, interações e janela ativa:** em `"Configurações"`, trocar entre **Axolote**, **Arraia** e **Água-viva** substitui o pet imediatamente (sempre 1 ativo), altera variações de cor e nome em tempo real (campo vazio volta ao nome padrão da espécie), `"Dar petisco"` solta até 3 petiscos com perseguição/consumo, bolhas estouram com clique sem bloquear cliques externos, chacoalhar o mouse chama o pet, e com outra janela não maximizada em foco no Windows o pet pousa na borda superior dela sem roubar foco (fazendo fallback para as bordas da tela se maximizada ou sem suporte).
+- [ ] **Autostart (`"Iniciar com o sistema"`):** ativar e desativar o switch em `"Configurações"` atualiza o registro de inicialização do usuário no Windows (verificável no Gerenciador de Tarefas → *Inicializar* ou reiniciando a sessão) e, caso o sistema recuse permissão, exibe aviso curto em pt-BR sem travar o aplicativo.
+- [ ] **Operação 100% offline e desempenho:** rodando por ~5 minutos desconectado da internet, não há erros de rede e o uso médio permanece leve (< 5% de CPU e < 150 MB de RAM).
+
 ## Fundação nativa (S01-AP-01)
 
 - **Janela overlay (`app/src-tauri/tauri.conf.json`, `src/overlay.rs`):** transparente, sem bordas, `alwaysOnTop`, `skipTaskbar`, `focus: false`, ajustada à `work_area` do monitor principal e com evento `"overlay://bounds-changed"` ao alterar escala/resolução.

@@ -3,7 +3,7 @@
 > **Objetivo:** Entregar as três espécies aquáticas desejadas (Axolote, Arraia e Água-viva) com visual polido, personalidades exclusivas, variações de cor, nomeação e opção de iniciar com o sistema.
 > **Requisitos:** RF-002 · RF-009 · RF-010 · RF-011 · RF-012 · RNF-003 · RN-04 · RN-06
 > **Decisões:** [ADR-001](../../decisions/ADR-001-stack-e-motor-desktop.md), [ADR-004](../../decisions/ADR-004-qualidade-e-ferramentas.md)
-> **Prioridade:** 3 · **Status:** pronto para sprint · **Sprint:** S02
+> **Prioridade:** 3 · **Status:** entregue · **Sprint:** S02
 
 ## 1. Por que este épico
 A usuária pediu especificamente um **axolote, uma arraia ou uma água-viva** com visual muito superior aos apps da Microsoft Store. Este épico completa o MVP trazendo as três espécies com animações procedurais próprias, variações de cor fofas e o painel limpo de configurações.
@@ -22,8 +22,8 @@ A usuária pediu especificamente um **axolote, uma arraia ou uma água-viva** co
 ## 3. Casos de uso (visão geral)
 | ID | Caso de uso | Ator | Requisitos | Repositórios | Status |
 |---|---|---|---|---|---|
-| UC-03.01 | Trocar entre Axolote, Arraia e Água-viva com personalidades exclusivas | Usuário do PC | RF-002, RF-011, RN-04, RNF-003 | app | pendente |
-| UC-03.02 | Personalizar nome, cor e início automático com o sistema | Usuário do PC | RF-009, RF-010, RF-012, RN-06 | app | pendente |
+| UC-03.01 | Trocar entre Axolote, Arraia e Água-viva com personalidades exclusivas | Usuário do PC | RF-002, RF-011, RN-04, RNF-003 | app | feito |
+| UC-03.02 | Personalizar nome, cor e início automático com o sistema | Usuário do PC | RF-009, RF-010, RF-012, RN-06 | app | feito |
 
 ## 4. Detalhe dos casos de uso
 

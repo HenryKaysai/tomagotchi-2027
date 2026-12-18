@@ -7,7 +7,7 @@
 **Próximo passo:** /forge-run S02
 
 ## Pendências da fase atual
-1. executar a sprint S02 com /forge-run S02
+1. retomar a sprint S02 com /forge-run S02
 
 | Fase | Skill | Situação |
 |---|---|---|
@@ -21,7 +21,7 @@
 ## Resumo
 - PRD: aprovado
 - ADRs: 4 aceitas, 0 propostas, 4 no total
-- Épicos: 3 {'em andamento': 1, 'entregue': 1, 'pronto para sprint': 1}
-- Sprints: S01: fechada (18/12/2026); S02: aprovada
+- Épicos: 3 {'entregue': 3}
+- Sprints: S01: fechada (18/12/2026); S02: em execucao
 - Cobertura dos requisitos: PASS (27/27 requisitos, 11 UCs)
 - Decisões dos agentes (abertas): 0 sensível(is), 4 pergunta(s) ao cliente, 0 pendência(s) de pré-produção
