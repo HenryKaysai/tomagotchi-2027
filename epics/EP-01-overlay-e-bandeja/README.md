@@ -3,7 +3,7 @@
 > **Objetivo:** Colocar o pet vivo sobre a área de trabalho em uma janela transparente *always-on-top* que nunca atrapalha cliques externos, controlada pela bandeja do sistema e com persistência local segura.
 > **Requisitos:** RF-001 · RF-008 · RF-010 · RNF-001 · RNF-002 · RNF-003 · RNF-004 · RNF-005 · RN-02 · RN-03 · RN-05 · RN-06
 > **Decisões:** [ADR-001](../../decisions/ADR-001-stack-e-motor-desktop.md), [ADR-002](../../decisions/ADR-002-organizacao-do-repositorio.md), [ADR-003](../../decisions/ADR-003-estrategia-de-testes.md), [ADR-004](../../decisions/ADR-004-qualidade-e-ferramentas.md)
-> **Prioridade:** 1 · **Status:** pronto para sprint · **Sprint:** S01
+> **Prioridade:** 1 · **Status:** em andamento · **Sprint:** S01
 
 ## 1. Por que este épico
 Sem um overlay transparente confiável, *click-through* perfeito e um botão rápido de pausa na bandeja, qualquer pet de área de trabalho vira um incômodo real. Este épico constrói a fundação do app no Windows e Linux e garante que o produto seja leve e agradável desde o primeiro minuto.

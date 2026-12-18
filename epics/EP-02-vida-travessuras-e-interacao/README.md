@@ -3,7 +3,7 @@
 > **Objetivo:** Dar vida ao pet com nado orgânico, travessuras configuráveis que "incomodam" de forma divertida na tela, carinho, arraste e alimentação com petiscos.
 > **Requisitos:** RF-003 · RF-004 · RF-005 · RF-006 · RF-007 · RF-013 · RF-014 · RF-015 · RF-016 · RNF-001 · RNF-003 · RN-01 · RN-02 · RN-03 · RN-06
 > **Decisões:** [ADR-001](../../decisions/ADR-001-stack-e-motor-desktop.md), [ADR-003](../../decisions/ADR-003-estrategia-de-testes.md)
-> **Prioridade:** 2 · **Status:** pronto para sprint · **Sprint:** S01, S02
+> **Prioridade:** 2 · **Status:** em andamento · **Sprint:** S01, S02
 
 ## 1. Por que este épico
 É o coração do pedido original ("só quero que ele me incomode na tela"). Transforma o overlay em um companheiro aquático carismático, reativo e divertido de observar e cutucar durante o dia.

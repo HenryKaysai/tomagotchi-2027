@@ -1,6 +1,6 @@
 # Sprint S01 — Overlay transparente, bandeja e Axolote vivo na tela
 
-> **Status:** aprovada · **Épicos:** EP-01, EP-02 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
+> **Status:** em execução · **Épicos:** EP-01, EP-02 · **Contrato:** nenhum (repositório único, `contract_format = "nenhum"`)
 
 ## Objetivo
 Entregar o fluxo principal do **tomagotchi-2027** funcionando de ponta a ponta: o **Axolote** nadando suavemente em uma janela transparente *always-on-top* com *click-through* seletivo, controlado pela bandeja do sistema com Modo Foco, persistência local segura, travessuras configuráveis por Nível de Caos, gesto de chamar chacoalhando o mouse, carinho, cutucar ("bravinho fofo") e arrastar/soltar pela tela.
