@@ -38,7 +38,7 @@ app/
     ├── tauri.conf.json     # Janela overlay transparente, frameless, always-on-top e sem foco automático
     ├── capabilities/       # Permissões ACL da janela principal (default.json)
     ├── icons/              # Ícones PNG/ICO usados no bundle e janela
-    └── src/                # Janela overlay (overlay.rs), persistência JSON (storage.rs) e comandos (lib.rs)
+    └── src/                # Janela overlay (overlay.rs), bandeja (tray.rs), persistência (storage.rs) e comandos (lib.rs)
 ```
 
 > **Separação entre simulação e renderização ([ADR-003](../decisions/ADR-003-estrategia-de-testes.md)):** toda regra de comportamento, física simplificada, colisões de borda, agendador e serialização fica em `app/src/core/` como funções/classes puras testáveis sem DOM/Canvas; `app/src/render/` apenas consome o estado calculado e desenha no Canvas 2D.
@@ -115,8 +115,13 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Janela overlay (`app/src-tauri/tauri.conf.json`, `src/overlay.rs`):** transparente, sem bordas, `alwaysOnTop`, `skipTaskbar`, `focus: false`, ajustada à `work_area` do monitor principal e com evento `"overlay://bounds-changed"` ao alterar escala/resolução.
 - **Click-through seletivo:** inicia ignorando eventos de cursor (`set_ignore_cursor_events(true)`), monitora a posição global do cursor no backend Rust contra as hitboxes registradas e aceita bloqueio temporário durante arraste (`set_interactive_lock`).
-- **Comandos Tauri expostos:** `load_pet_profile`, `save_pet_profile`, `set_ignore_cursor_events`, `update_hitboxes`, `set_interactive_lock`, `sync_overlay_bounds`.
+- **Comandos Tauri expostos:** `load_pet_profile`, `save_pet_profile`, `set_ignore_cursor_events`, `update_hitboxes`, `set_interactive_lock`, `sync_overlay_bounds`, `get_app_state`, `set_focus_mode`, `set_chaos_level`.
 - **Persistência local (`pet-profile.json` em `app_data_dir`):** schema `PetProfile` (`species`, `colorVariant`, `name`, `chaosLevel`, `autostart`, `version`) com valores padrão (`axolotl`, `pink`, `"Axolote"`, `normal`, `false`, `1`) e recuperação automática diante de JSON ausente ou corrompido.
+
+## Bandeja do sistema e Modo Foco (S01-AP-02)
+
+- **Menu nativo em pt-BR (`app/src-tauri/src/tray.rs`):** `TrayIcon` com `"Modo Foco (pausar)"`, submenu `"Nível de Caos"` (`"Calmo"`, `"Normal"`, `"Travesso"`), `"Configurações"` (desabilitado como placeholder para a S02) e `"Sair"` (persiste o perfil atual antes de encerrar o processo).
+- **Eventos e sincronização (`app/src/core/state/`):** `"tray://focus-mode-changed"` e `"tray://chaos-level-changed"` mantêm `AppStateController` e `UpdateLoopCoordinator` sincronizados com a bandeja. Em Modo Foco, o pet desaparece imediatamente, o loop de animação/agendador pausa e a janela libera cliques em toda a tela; ao desativar, o pet retoma suavemente.
 
 ## Convenções do projeto
 

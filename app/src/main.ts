@@ -5,6 +5,7 @@ import {
   type HitboxRect,
   isTauriRuntime,
 } from "./core/overlay/index.ts";
+import { AppStateController, createTrayBridge, UpdateLoopCoordinator } from "./core/state/index.ts";
 import {
   LocalStorageProfileTransport,
   type PetProfile,
@@ -15,10 +16,13 @@ import {
 const PET_WIDTH = 120;
 const PET_HEIGHT = 84;
 const HITBOX_PADDING = 10;
+const MAX_FRAME_DELTA_MS = 100;
 
 interface OverlayApp {
   profile: PetProfile;
   clickThrough: ClickThroughController;
+  appState: AppStateController;
+  updateLoop: UpdateLoopCoordinator;
 }
 
 function createProfileRepository(): ProfileRepository {
@@ -59,13 +63,18 @@ function drawBootstrapPlaceholder(
   height: number,
   hitbox: HitboxRect,
   profile: PetProfile,
+  visibilityAlpha: number,
 ): void {
   ctx.clearRect(0, 0, width, height);
+  if (visibilityAlpha <= 0) {
+    return;
+  }
 
   const centerX = hitbox.x + hitbox.width / 2;
   const centerY = hitbox.y + hitbox.height / 2;
 
   ctx.save();
+  ctx.globalAlpha = Math.min(1, Math.max(0, visibilityAlpha));
   ctx.translate(centerX, centerY);
 
   // Minimal placeholder silhouette until S01-AP-03 procedural Axolotl renderer lands.
@@ -104,39 +113,149 @@ async function bootstrap(): Promise<OverlayApp | null> {
   }
 
   const repository = createProfileRepository();
-  const { profile } = await repository.load();
+  const loaded = await repository.load();
+  let profile = loaded.profile;
 
   const overlayBridge = createOverlayBridge();
+  const trayBridge = createTrayBridge();
   const clickThrough = new ClickThroughController({ padding: HITBOX_PADDING });
+  const appState = new AppStateController({ chaosLevel: profile.chaosLevel });
+
+  if (isTauriRuntime()) {
+    try {
+      const trayState = await trayBridge.getAppState();
+      appState.setChaosLevel(trayState.chaosLevel);
+      appState.setFocusMode(trayState.focusMode);
+    } catch {
+      // Keep local profile defaults if tray bridge is not ready yet.
+    }
+  }
 
   let viewport = resizeCanvas(canvas);
   let hitbox = computeCenterHitbox(viewport.width, viewport.height);
+  let rafId: number | null = null;
+  let lastFrameTime: number | null = null;
+
+  const clearScene = (): void => {
+    ctx.clearRect(0, 0, viewport.width, viewport.height);
+  };
+
+  const updateLoop = new UpdateLoopCoordinator(appState, {
+    onAnimationTick: ({ visibilityAlpha }) => {
+      drawBootstrapPlaceholder(
+        ctx,
+        viewport.width,
+        viewport.height,
+        hitbox,
+        profile,
+        visibilityAlpha,
+      );
+    },
+    onFocusModeIdle: () => {
+      clearScene();
+    },
+  });
+
+  const stopFrameLoop = (): void => {
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    lastFrameTime = null;
+  };
+
+  const scheduleFrameLoop = (): void => {
+    if (rafId !== null || appState.isFocusMode()) {
+      return;
+    }
+
+    const tick = (now: number): void => {
+      rafId = null;
+      if (appState.isFocusMode()) {
+        clearScene();
+        lastFrameTime = null;
+        return;
+      }
+
+      const deltaMs =
+        lastFrameTime === null
+          ? 16
+          : Math.min(MAX_FRAME_DELTA_MS, Math.max(0, now - lastFrameTime));
+      lastFrameTime = now;
+
+      updateLoop.step(deltaMs);
+
+      if (!appState.isFocusMode()) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+  };
 
   const syncHitbox = async (): Promise<void> => {
     clickThrough.setHitboxes([hitbox]);
     await overlayBridge.updateHitboxes([hitbox]);
   };
 
-  const renderFrame = (): void => {
-    drawBootstrapPlaceholder(ctx, viewport.width, viewport.height, hitbox, profile);
-  };
+  appState.subscribe((snapshot) => {
+    profile = { ...profile, chaosLevel: snapshot.chaosLevel };
+
+    const focusEvaluation = clickThrough.setFocusModePaused(snapshot.focusMode);
+    if (focusEvaluation.changed) {
+      void overlayBridge.setIgnoreCursorEvents(focusEvaluation.ignoreCursor);
+    }
+
+    if (snapshot.focusMode) {
+      stopFrameLoop();
+      clearScene();
+    } else {
+      scheduleFrameLoop();
+    }
+  });
 
   await overlayBridge.syncBounds();
   await syncHitbox();
-  renderFrame();
+
+  if (appState.isFocusMode()) {
+    const focusEvaluation = clickThrough.setFocusModePaused(true);
+    if (focusEvaluation.changed) {
+      await overlayBridge.setIgnoreCursorEvents(true);
+    }
+    clearScene();
+  } else {
+    updateLoop.step(0);
+    scheduleFrameLoop();
+  }
 
   window.addEventListener("resize", () => {
     viewport = resizeCanvas(canvas);
     hitbox = computeCenterHitbox(viewport.width, viewport.height);
     void syncHitbox();
-    renderFrame();
+    if (!appState.isFocusMode()) {
+      updateLoop.step(0);
+    } else {
+      clearScene();
+    }
   });
 
   await overlayBridge.onBoundsChanged(() => {
     viewport = resizeCanvas(canvas);
     hitbox = computeCenterHitbox(viewport.width, viewport.height);
     void syncHitbox();
-    renderFrame();
+    if (!appState.isFocusMode()) {
+      updateLoop.step(0);
+    } else {
+      clearScene();
+    }
+  });
+
+  await trayBridge.onFocusModeChanged((focusMode) => {
+    appState.setFocusMode(focusMode);
+  });
+
+  await trayBridge.onChaosLevelChanged((chaosLevel) => {
+    appState.setChaosLevel(chaosLevel);
   });
 
   window.addEventListener("pointermove", (event) => {
@@ -146,7 +265,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
   });
 
-  return { profile, clickThrough };
+  return { profile, clickThrough, appState, updateLoop };
 }
 
 void bootstrap();

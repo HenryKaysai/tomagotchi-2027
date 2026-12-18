@@ -1,12 +1,16 @@
 pub mod overlay;
 pub mod storage;
+pub mod tray;
 
 use crate::overlay::{
     configure_overlay_window, spawn_cursor_tracker, sync_window_to_primary_work_area, HitboxRect,
     OverlayState, WorkAreaBounds,
 };
 use crate::storage::{
-    load_or_init_profile_at, profile_file_path, save_profile_at, PetProfile,
+    load_or_init_profile_at, profile_file_path, save_profile_at, ChaosLevel, PetProfile,
+};
+use crate::tray::{
+    apply_chaos_level, apply_focus_mode, setup_tray, TrayAppStateDto, TrayState,
 };
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State, WebviewWindow, WindowEvent};
@@ -29,7 +33,32 @@ fn load_pet_profile(app: AppHandle) -> Result<PetProfile, String> {
 #[tauri::command]
 fn save_pet_profile(app: AppHandle, profile: PetProfile) -> Result<PetProfile, String> {
     let path = resolve_profile_path(&app)?;
-    save_profile_at(&path, &profile)
+    let saved = save_profile_at(&path, &profile)?;
+    if app.try_state::<TrayState>().is_some() {
+        let _ = apply_chaos_level(&app, saved.chaos_level, false);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+fn get_app_state(tray_state: State<'_, TrayState>) -> Result<TrayAppStateDto, String> {
+    let guard = tray_state
+        .0
+        .lock()
+        .map_err(|_| "tray state lock poisoned".to_string())?;
+    Ok(guard.snapshot())
+}
+
+#[tauri::command]
+fn set_focus_mode(app: AppHandle, focus_mode: bool) -> Result<bool, String> {
+    apply_focus_mode(&app, focus_mode)?;
+    Ok(focus_mode)
+}
+
+#[tauri::command]
+fn set_chaos_level(app: AppHandle, chaos_level: ChaosLevel) -> Result<ChaosLevel, String> {
+    apply_chaos_level(&app, chaos_level, true)?;
+    Ok(chaos_level)
 }
 
 #[tauri::command]
@@ -132,12 +161,19 @@ pub fn run() {
             set_ignore_cursor_events,
             update_hitboxes,
             set_interactive_lock,
-            sync_overlay_bounds
+            sync_overlay_bounds,
+            get_app_state,
+            set_focus_mode,
+            set_chaos_level
         ])
         .setup(|app| {
-            if let Ok(path) = resolve_profile_path(app.handle()) {
-                let _ = load_or_init_profile_at(&path);
-            }
+            let initial_profile = if let Ok(path) = resolve_profile_path(app.handle()) {
+                load_or_init_profile_at(&path).profile
+            } else {
+                PetProfile::default()
+            };
+
+            setup_tray(app, initial_profile.chaos_level)?;
 
             if let Some(window) = app.get_webview_window("main") {
                 let state = app.state::<OverlayState>();
