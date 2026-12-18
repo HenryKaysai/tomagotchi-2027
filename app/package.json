@@ -14,11 +14,13 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "^2.13.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@tauri-apps/cli": "^2.13.1",
+    "@types/three": "^0.187.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vitest": "^4.1.12"

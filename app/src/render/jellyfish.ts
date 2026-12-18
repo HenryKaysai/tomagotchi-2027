@@ -4,6 +4,7 @@ import {
   type SpeciesColorPalette,
   type TentacleStrand,
 } from "../core/species/index.ts";
+import { renderPet3DToCanvas2D } from "./three/threePetEngine.ts";
 import type { PetRenderExpression, PetRenderOptions } from "./types.ts";
 
 function clamp(value: number, min: number, max: number): number {
@@ -20,19 +21,19 @@ function drawBioluminescentAura(
   bioluminescenceIntensity: number,
   shockIntensity: number,
 ): void {
-  const baseGlow = 0.24 + (pulseFactor + 1) * 0.08;
+  const baseGlow = 0.28 + (pulseFactor + 1) * 0.08;
   const totalGlow = clamp(baseGlow + bioluminescenceIntensity * 0.65 + shockIntensity * 0.55, 0, 1);
-  const auraRadius = bellRadius * (1.55 + bioluminescenceIntensity * 0.55 + shockIntensity * 0.35);
+  const auraRadius = bellRadius * (1.68 + bioluminescenceIntensity * 0.58 + shockIntensity * 0.35);
 
   const grad = ctx.createRadialGradient(
     centerX,
     centerY - 2,
-    bellRadius * 0.25,
+    bellRadius * 0.2,
     centerX,
     centerY,
     auraRadius,
   );
-  grad.addColorStop(0, shockIntensity > 0.15 ? "rgba(254, 240, 138, 0.72)" : palette.glow);
+  grad.addColorStop(0, shockIntensity > 0.15 ? "rgba(254, 240, 138, 0.78)" : palette.glow);
   grad.addColorStop(0.55, palette.glow);
   grad.addColorStop(1, "rgba(255, 255, 255, 0)");
 
@@ -52,12 +53,17 @@ function drawFallbackTentacles(
   shockIntensity: number,
   bioluminescenceIntensity: number,
 ): void {
-  const offsets = [-14, -7, 0, 7, 14];
+  const offsets = [-15, -8, 0, 8, 15];
   for (let s = 0; s < offsets.length; s++) {
     const startX = offsets[s] ?? 0;
     const startY = 6;
-    const length = 27 - Math.abs(startX) * 0.45;
-    const segments = 5;
+    const length = 30 - Math.abs(startX) * 0.45;
+    const segments = 6;
+
+    const tentacleGrad = ctx.createLinearGradient(startX, startY, startX, startY + length);
+    tentacleGrad.addColorStop(0, palette.accent);
+    tentacleGrad.addColorStop(0.75, palette.accentTip);
+    tentacleGrad.addColorStop(1, palette.fin);
 
     ctx.beginPath();
     ctx.moveTo(startX, startY);
@@ -67,7 +73,7 @@ function drawFallbackTentacles(
 
     for (let i = 1; i <= segments; i++) {
       const t = i / segments;
-      const sway = Math.sin(phase * 1.8 - t * 2.8 + s * 1.1) * (4.2 + shockIntensity * 5.2) * t;
+      const sway = Math.sin(phase * 1.8 - t * 3.0 + s * 1.1) * (4.6 + shockIntensity * 5.2) * t;
       const px = startX + sway;
       const py = startY + t * length;
       if (i === segments) {
@@ -79,12 +85,12 @@ function drawFallbackTentacles(
 
     ctx.lineCap = "round";
     ctx.lineWidth = s % 2 === 0 ? 2.4 : 1.75;
-    ctx.strokeStyle = palette.accent;
+    ctx.strokeStyle = tentacleGrad;
     ctx.stroke();
 
     if (s % 2 === 0 || bioluminescenceIntensity > 0.15) {
       ctx.beginPath();
-      ctx.arc(tipX, tipY, 2.0 + bioluminescenceIntensity * 1.1, 0, Math.PI * 2);
+      ctx.arc(tipX, tipY, 2.1 + bioluminescenceIntensity * 1.2, 0, Math.PI * 2);
       ctx.fillStyle = palette.accentTip;
       ctx.fill();
     }
@@ -105,6 +111,22 @@ function drawChainTentacles(
     if (strand.nodes.length < 2) {
       continue;
     }
+
+    const first = strand.nodes[0];
+    const last = strand.nodes[strand.nodes.length - 1];
+    if (!first || !last) {
+      continue;
+    }
+
+    const firstX = (first.x - anchorOriginX) / Math.max(0.1, scale);
+    const firstY = (first.y - anchorOriginY) / Math.max(0.1, scale);
+    const lastX = (last.x - anchorOriginX) / Math.max(0.1, scale);
+    const lastY = (last.y - anchorOriginY) / Math.max(0.1, scale);
+
+    const grad = ctx.createLinearGradient(firstX, firstY, lastX, lastY);
+    grad.addColorStop(0, palette.accent);
+    grad.addColorStop(0.7, palette.accentTip);
+    grad.addColorStop(1, palette.fin);
 
     ctx.beginPath();
     for (let i = 0; i < strand.nodes.length; i++) {
@@ -127,24 +149,18 @@ function drawChainTentacles(
       }
     }
 
-    const last = strand.nodes[strand.nodes.length - 1];
-    if (last) {
-      const lastX = (last.x - anchorOriginX) / Math.max(0.1, scale);
-      const lastY = (last.y - anchorOriginY) / Math.max(0.1, scale);
-      ctx.lineTo(lastX, lastY);
+    ctx.lineTo(lastX, lastY);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = strand.thickness;
+    ctx.strokeStyle = grad;
+    ctx.stroke();
 
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.lineWidth = strand.thickness;
-      ctx.strokeStyle = palette.accent;
-      ctx.stroke();
-
-      if (strand.hasTipGlow || bioluminescenceIntensity > 0.15) {
-        ctx.beginPath();
-        ctx.arc(lastX, lastY, 2.0 + bioluminescenceIntensity * 1.2, 0, Math.PI * 2);
-        ctx.fillStyle = palette.accentTip;
-        ctx.fill();
-      }
+    if (strand.hasTipGlow || bioluminescenceIntensity > 0.15) {
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 2.1 + bioluminescenceIntensity * 1.25, 0, Math.PI * 2);
+      ctx.fillStyle = palette.accentTip;
+      ctx.fill();
     }
   }
   ctx.restore();
@@ -155,16 +171,49 @@ function drawOralArms(
   palette: SpeciesColorPalette,
   phase: number,
 ): void {
-  for (const sign of [-1, 1]) {
+  // 4 layered translucent undulating ribbon arms beneath the bell
+  const arms: ReadonlyArray<{ x: number; length: number; width: number; phaseOffset: number }> = [
+    { x: -7.5, length: 24, width: 3.8, phaseOffset: 0.2 },
+    { x: -2.5, length: 29, width: 4.5, phaseOffset: 1.3 },
+    { x: 2.5, length: 29, width: 4.5, phaseOffset: 2.4 },
+    { x: 7.5, length: 24, width: 3.8, phaseOffset: 3.5 },
+  ];
+
+  for (const arm of arms) {
+    const sway1 = Math.sin(phase * 1.55 + arm.phaseOffset) * 3.8;
+    const sway2 = Math.cos(phase * 1.55 + arm.phaseOffset) * 4.2;
+
+    ctx.save();
+    ctx.globalAlpha *= 0.85;
     ctx.beginPath();
-    ctx.moveTo(sign * 5, 6);
-    const sway1 = Math.sin(phase * 1.5 + sign) * 3.2;
-    const sway2 = Math.cos(phase * 1.5 + sign) * 3.8;
-    ctx.bezierCurveTo(sign * 6 + sway1, 15, sign * 4 + sway2, 22, sign * 6 + sway1, 29);
-    ctx.lineWidth = 4.2;
+    ctx.moveTo(arm.x, 6);
+    ctx.bezierCurveTo(
+      arm.x + sway1,
+      6 + arm.length * 0.36,
+      arm.x + sway2,
+      6 + arm.length * 0.72,
+      arm.x + sway1 * 0.85,
+      6 + arm.length,
+    );
+    ctx.lineWidth = arm.width;
     ctx.lineCap = "round";
     ctx.strokeStyle = palette.fin;
     ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(arm.x, 6);
+    ctx.bezierCurveTo(
+      arm.x + sway1,
+      6 + arm.length * 0.36,
+      arm.x + sway2,
+      6 + arm.length * 0.72,
+      arm.x + sway1 * 0.85,
+      6 + arm.length,
+    );
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = palette.belly;
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
@@ -175,49 +224,104 @@ function drawBellDome(
   bellHeight: number,
   bioluminescenceIntensity: number,
 ): void {
-  // Translucent dome
+  // Inner glowing dome gradient
+  const domeGrad = ctx.createRadialGradient(
+    -bellWidth * 0.2,
+    -bellHeight * 0.45,
+    bellWidth * 0.12,
+    0,
+    -bellHeight * 0.15,
+    bellWidth * 1.2,
+  );
+  domeGrad.addColorStop(0, palette.belly);
+  domeGrad.addColorStop(0.45, palette.body);
+  domeGrad.addColorStop(1, palette.bodyShade);
+
+  // Translucent dome + scalloped frilled bottom rim
   ctx.beginPath();
   ctx.moveTo(-bellWidth, 6);
   ctx.bezierCurveTo(
-    -bellWidth * 1.04,
-    -bellHeight * 0.95,
-    bellWidth * 1.04,
-    -bellHeight * 0.95,
+    -bellWidth * 1.06,
+    -bellHeight * 0.98,
+    bellWidth * 1.06,
+    -bellHeight * 0.98,
     bellWidth,
     6,
   );
 
-  // Scalloped frilled bottom rim
-  const scallops = 4;
+  const scallops = 5;
   const stepX = (bellWidth * 2) / scallops;
   for (let i = 0; i < scallops; i++) {
     const rightX = bellWidth - i * stepX;
     const leftX = rightX - stepX;
     const midX = (rightX + leftX) * 0.5;
-    ctx.quadraticCurveTo(midX, 11.2, leftX, 6);
+    ctx.quadraticCurveTo(midX, 11.4, leftX, 6);
   }
   ctx.closePath();
 
-  ctx.fillStyle = palette.body;
+  ctx.fillStyle = domeGrad;
   ctx.fill();
   ctx.lineWidth = 1.65;
+  ctx.lineJoin = "round";
   ctx.strokeStyle = palette.outline;
   ctx.stroke();
 
-  // Inner glowing core
-  ctx.beginPath();
-  ctx.ellipse(0, -bellHeight * 0.25, bellWidth * 0.62, bellHeight * 0.38, 0, 0, Math.PI * 2);
-  ctx.fillStyle = palette.belly;
-  ctx.fill();
+  // Subtle internal glowing radial ribs inside the translucent umbrella
+  ctx.save();
+  ctx.globalAlpha *= 0.35 + bioluminescenceIntensity * 0.25;
+  ctx.strokeStyle = palette.belly;
+  ctx.lineWidth = 1.25;
+  for (const ribFactor of [-0.55, 0, 0.55]) {
+    ctx.beginPath();
+    ctx.moveTo(0, -bellHeight * 0.68);
+    ctx.quadraticCurveTo(
+      bellWidth * ribFactor * 0.8,
+      -bellHeight * 0.28,
+      bellWidth * ribFactor * 0.92,
+      6.5,
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
 
-  // Bioluminescent dome spots
+  // Soft 4-petal bioluminescent clover core (signature moon-jellyfish motif)
+  ctx.save();
+  ctx.globalAlpha *= 0.52 + bioluminescenceIntensity * 0.42;
+  ctx.fillStyle = palette.accentTip;
+  for (const angle of [0.4, 1.97, 3.54, 5.11]) {
+    const cx = Math.cos(angle) * 4.8;
+    const cy = -bellHeight * 0.42 + Math.sin(angle) * 2.6;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 3.1, 2.0, angle, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Glossy translucent dome specular crescent highlight
+  ctx.save();
+  ctx.globalAlpha *= 0.55;
+  ctx.beginPath();
+  ctx.ellipse(
+    -bellWidth * 0.32,
+    -bellHeight * 0.42,
+    bellWidth * 0.26,
+    bellHeight * 0.1,
+    -0.55,
+    0,
+    Math.PI * 2,
+  );
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.restore();
+
+  // Bioluminescent dome speckles
   ctx.save();
   ctx.globalAlpha *= 0.72 + bioluminescenceIntensity * 0.28;
   ctx.fillStyle = palette.accentTip;
   const spots: ReadonlyArray<{ x: number; y: number; r: number }> = [
-    { x: -10, y: -bellHeight * 0.42, r: 2.3 },
-    { x: 11, y: -bellHeight * 0.38, r: 2.1 },
-    { x: 0, y: -bellHeight * 0.58, r: 2.7 },
+    { x: -11, y: -bellHeight * 0.32, r: 2.0 },
+    { x: 12, y: -bellHeight * 0.34, r: 2.2 },
+    { x: 2, y: -bellHeight * 0.6, r: 2.4 },
   ];
   for (const spot of spots) {
     ctx.beginPath();
@@ -244,16 +348,21 @@ function drawJellyfishFace(
     expression === "curious" || state.state === "edge_peek" || isPerching || shockIntensity > 0.1;
   const puffAmount = expression === "grumpy_cute" ? clamp(grumpyIntensity, 0, 1) : 0;
 
-  // Rosy cheeks
-  ctx.fillStyle = palette.cheek;
-  ctx.beginPath();
-  ctx.ellipse(-9.5, -1.2, 3.3 + puffAmount * 1.6, 2.0 + puffAmount * 1.2, 0, 0, Math.PI * 2);
-  ctx.ellipse(9.5, -1.2, 3.3 + puffAmount * 1.6, 2.0 + puffAmount * 1.2, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Soft cheek blush
+  for (const sign of [-1, 1]) {
+    const cx = sign * 9.8;
+    const blush = ctx.createRadialGradient(cx, -1.0, 0.5, cx, -1.0, 4.2 + puffAmount * 1.4);
+    blush.addColorStop(0, palette.cheek);
+    blush.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = blush;
+    ctx.beginPath();
+    ctx.ellipse(cx, -1.0, 3.6 + puffAmount * 1.6, 2.2 + puffAmount * 1.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const eyePositions: ReadonlyArray<{ x: number; y: number; r: number }> = [
-    { x: -6.8, y: -5.4, r: isCurious ? 2.85 : 2.5 },
-    { x: 6.8, y: -5.4, r: isCurious ? 2.85 : 2.5 },
+    { x: -7.0, y: -5.2, r: isCurious ? 2.9 : 2.55 },
+    { x: 7.0, y: -5.2, r: isCurious ? 2.9 : 2.55 },
   ];
 
   const lookOffsetX = clamp(state.vx / 130, -0.65, 0.65);
@@ -263,7 +372,7 @@ function drawJellyfishFace(
     if (isBlinking || expression === "happy" || isEating) {
       ctx.beginPath();
       ctx.arc(eye.x, eye.y + 0.6, eye.r, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.lineWidth = 1.7;
+      ctx.lineWidth = 1.75;
       ctx.lineCap = "round";
       ctx.strokeStyle = palette.outline;
       ctx.stroke();
@@ -276,25 +385,25 @@ function drawJellyfishFace(
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(eye.x + lookOffsetX - 0.6, eye.y + lookOffsetY - 0.75, 0.95, 0, Math.PI * 2);
+    ctx.arc(eye.x + lookOffsetX - 0.65, eye.y + lookOffsetY - 0.8, 1.0, 0, Math.PI * 2);
     ctx.fillStyle = "#ffffff";
     ctx.fill();
   }
 
   if (expression === "grumpy_cute") {
     ctx.beginPath();
-    ctx.moveTo(-10.2, -9.2);
-    ctx.lineTo(-4.8, -7.6);
-    ctx.moveTo(10.2, -9.2);
-    ctx.lineTo(4.8, -7.6);
-    ctx.lineWidth = 1.5;
+    ctx.moveTo(-10.4, -9.2);
+    ctx.lineTo(-4.8, -7.4);
+    ctx.moveTo(10.4, -9.2);
+    ctx.lineTo(4.8, -7.4);
+    ctx.lineWidth = 1.55;
     ctx.lineCap = "round";
     ctx.strokeStyle = palette.outline;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(0, -0.4, 2.2, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.lineWidth = 1.4;
+    ctx.arc(0, -0.2, 2.2, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.lineWidth = 1.45;
     ctx.strokeStyle = palette.outline;
     ctx.stroke();
     return;
@@ -303,7 +412,7 @@ function drawJellyfishFace(
   if (isEating) {
     const chewPhase = (Math.sin(timeSeconds * 16) + 1) * 0.5;
     ctx.beginPath();
-    ctx.ellipse(0, -1.6, 2.3, 1.1 + chewPhase * 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -1.4, 2.3, 1.1 + chewPhase * 1.8, 0, 0, Math.PI * 2);
     ctx.fillStyle = "#fb7185";
     ctx.fill();
     ctx.lineWidth = 1.25;
@@ -313,9 +422,8 @@ function drawJellyfishFace(
   }
 
   ctx.beginPath();
-  ctx.arc(-1.7, -2.1, 1.8, 0.15, Math.PI - 0.15);
-  ctx.arc(1.7, -2.1, 1.8, 0.15, Math.PI - 0.15);
-  ctx.lineWidth = 1.35;
+  ctx.arc(0, -2.0, 2.8, 0.15, Math.PI - 0.15);
+  ctx.lineWidth = 1.45;
   ctx.lineCap = "round";
   ctx.strokeStyle = palette.outline;
   ctx.stroke();
@@ -391,8 +499,8 @@ export function renderJellyfish(
 
   const motionPhase = isDragging ? timeSeconds * 6.5 : state.phase;
   const pulseWave = Math.sin(motionPhase * 1.55);
-  const bellWidth = 23 + pulseWave * 2.6 + bioluminescenceIntensity * 1.8;
-  const bellHeight = 29 - pulseWave * 2.4;
+  const bellWidth = 24 + pulseWave * 2.6 + bioluminescenceIntensity * 1.8;
+  const bellHeight = 30 - pulseWave * 2.4;
 
   const bobAmplitude = isDragging ? 1.8 : isPerching ? 1.1 : 3.2;
   const eatingHop = isEating ? -Math.abs(Math.sin(timeSeconds * 9.5)) * 2.4 : 0;
@@ -406,7 +514,7 @@ export function renderJellyfish(
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(anchorX, anchorY);
-  ctx.scale(scale, scale);
+  ctx.scale(scale * 1.05, scale * 1.05);
   ctx.rotate(state.tilt * 0.45 + dragSway);
 
   drawBioluminescentAura(
@@ -419,6 +527,53 @@ export function renderJellyfish(
     bioluminescenceIntensity,
     shockIntensity,
   );
+  ctx.restore();
+
+  if (
+    renderPet3DToCanvas2D(
+      ctx,
+      "jellyfish",
+      {
+        state,
+        timeSeconds,
+        expression,
+        isDragging,
+        isEating,
+        isPerching,
+        grumpyIntensity,
+        yawnIntensity: clamp(options.yawnIntensity ?? 0, 0, 1),
+        edgeClingIntensity: clamp(options.edgeClingIntensity ?? 0, 0, 1),
+        glideIntensity: clamp(options.glideIntensity ?? 0, 0, 1),
+        spinAngleRad: options.spinAngleRad ?? 0,
+        bioluminescenceIntensity,
+        shockIntensity,
+        colorVariant: options.colorVariant,
+        palette,
+      },
+      {
+        x: state.x,
+        y: state.y,
+        drawSize: 176 * scale,
+        alpha,
+      },
+    )
+  ) {
+    if (shockIntensity > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(anchorX, anchorY);
+      ctx.scale(scale * 1.05, scale * 1.05);
+      drawMiniShockArcs(ctx, timeSeconds, shockIntensity);
+      ctx.restore();
+    }
+    return;
+  }
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(anchorX, anchorY);
+  ctx.scale(scale * 1.05, scale * 1.05);
+  ctx.rotate(state.tilt * 0.45 + dragSway);
 
   drawOralArms(ctx, palette, motionPhase);
 
@@ -429,7 +584,7 @@ export function renderJellyfish(
       options.tentacles,
       state.x,
       state.y,
-      scale,
+      scale * 1.05,
       bioluminescenceIntensity,
     );
   } else {
