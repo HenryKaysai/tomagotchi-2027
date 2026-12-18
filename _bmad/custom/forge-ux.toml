@@ -1,0 +1,37 @@
+# Team override for forge-ux.
+# Keeps the FORGE flow (Discovery → Finalize, DESIGN.md + EXPERIENCE.md); screens are drawn in Claude Design (artifact type Design);
+# no visual validation by machine, WCAG AA is mandatory.
+
+[workflow]
+
+# Saída da UX do template forge: design/ux/DESIGN.md e EXPERIENCE.md.
+ux_output_path = "{project-root}/design"
+run_folder_pattern = "ux"
+
+persistent_facts = [
+  "file:{project-root}/_bmad/custom/forge-ux-design.md",
+  "file:{project-root}/_bmad/custom/forge-ux-taste.md",
+  "file:{project-root}/_bmad/custom/forge-ux-frontend-design.md",
+]
+
+activation_steps_append = [
+  "Confirme ao usuário o modo FORGE: UX roda depois do PRD e não depende de tasks; define a identidade visual (DESIGN.md, tokens no frontmatter) e o comportamento (EXPERIENCE.md); as telas-chave são desenhadas no Claude Design (links em design/telas.md) e as demais superfícies pelo forge-design na sprint que as entrega; WCAG AA obrigatório; nenhuma identidade visual (tema, cor, fonte, raio, densidade, sombra, gradiente) é presumida: tudo vem da entrevista de taste do Discovery e é gravado no DESIGN.md (ver forge-ux-taste.md).",
+]
+
+creative_tools = [
+  "file:{project-root}/_bmad/custom/forge-ux-key-screens.md",
+]
+
+design_handoffs = [
+  "Claude Design — próximo passo: as superfícies são desenhadas pelo `forge-design` na task **Desenhar telas** de cada sprint (o `forge-sprint` a cria quando a sprint tem tela), a partir de PRD + EXPERIENCE.md + DESIGN.md. O visual é revisado pelas pessoas.",
+]
+
+finalize_reviewers = [
+  "Lente taste: leia {project-root}/_bmad/custom/forge-ux-taste.md, {project-root}/.claude/skills/forge-design/references/oficio-visual.md e {project-root}/.claude/skills/forge-design/references/component-patterns.md. Verifique: (1) DESIGN.md › Brand & Style tem Referências, Calibração e Assinatura preenchidas ou marcadas [ASSUMPTION]; (2) DESIGN.md.Components cobre os componentes que o EXPERIENCE.md usa (abas, segmented, meter, gráfico, painel…), sem nenhum padrão da coluna 'Não use' do catálogo; (3) cada escolha de gráfico no EXPERIENCE.md segue a tarefa do dado; (4) as telas-chave de design/telas.md não têm sinais de tela gerada e o retorno traz 'Componentes escolhidos'. Escreva review-taste.md.",
+]
+
+on_complete = [
+  "Confirme que a regra de forge-ux-frontend-design.md foi mapeada: seção `Uso com a skill Frontend Design` no DESIGN.md e seção `Interface` no CLAUDE.md da raiz do projeto; se faltar algum, crie agora.",
+  "Confira que o frontmatter do DESIGN.md tem os tokens (cores, raios, espaçamentos, tipografia) e que `components` nomeia os controles (button-*, input, select).",
+  "Lembre o usuário: as demais superfícies são desenhadas pelo `forge-design` na sprint (task Desenhar telas) (Claude Design). Os épicos e a sprint saem quando o usuário rodar forge-epics e forge-sprint.",
+]

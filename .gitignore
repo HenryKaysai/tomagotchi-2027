@@ -1,0 +1,20 @@
+.DS_Store
+_bmad/config.user.toml
+_bmad/custom/config.user.toml
+.claude/worktrees/
+
+# Reuniões: transcrição bruta não é versionada
+meetings/_brutas/
+__pycache__/
+*.pyc
+
+# forge:estado — o estado da sprint que precisa sobreviver a outra máquina vai para o git; o resto do _bmad-output não
+_bmad-output/*
+!_bmad-output/forge/
+_bmad-output/forge/*
+!_bmad-output/forge/S[0-9]*/
+_bmad-output/forge/S[0-9]*/*
+!_bmad-output/forge/S[0-9]*/execucao.md
+!_bmad-output/forge/S[0-9]*/passagem.md
+!_bmad-output/forge/S[0-9]*/fechamento.json
+# forge:estado-fim

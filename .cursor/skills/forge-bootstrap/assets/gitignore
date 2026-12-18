@@ -1,0 +1,21 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.claude/worktrees/
+# dependências, artefatos e caches (genérico; refine na ADR de qualidade/stack)
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+bin/
+obj/
+dist/
+build/
+target/
+coverage/
+*.log
+.idea/
+.vscode/

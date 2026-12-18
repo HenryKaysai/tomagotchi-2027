@@ -1,0 +1,18 @@
+module,skill,display-name,menu-code,description,action,args,phase,preceded-by,followed-by,required,output-location,outputs
+Forge,_meta,,,,,,,,,false,https://docs.bmad-method.org/,
+Forge,forge-bootstrap,Bootstrap,BS,"Create X-docs from the template and the sibling code repositories (backend, frontend, extras), personalized for the project.",,,0-setup,,forge-discovery,true,project root,repositories
+Forge,forge-discovery,Discovery,DS,"Guided interview in blocks with party-mode debate; produces briefing, PRD (RF/RNF/RN), gaps and optional case study.",,,1-discovery,forge-bootstrap,forge-adr,true,docs/produto,"briefing, prd, lacunas"
+Forge,forge-adr,Decisions (ADR),AD,Initial batch of decisions plus on-demand ADRs; replaces or triages proposals from reviews.,,,2-decisions,forge-discovery,forge-epics,true,decisions,adr
+Forge,forge-epics,Epics and use cases,EP,Epics as folders with use cases (no stories) and requirement coverage check.,,,3-epics,forge-adr,forge-sprint,true,epics,epics
+Forge,forge-sprint,Sprint planning,SP,"Plan a sprint over whole epics: closed BE/FE contract, one file per track, large tasks, readiness check.",,,4-sprint,forge-epics,forge-run,true,sprints,sprint
+Forge,forge-run,Run sprint,RN,"Autonomous execution track by track (docs, backend, frontend, tests) with per-task review; stops on grave findings.",,,5-run,forge-sprint,forge-review,true,code repositories,code
+Forge,forge-review,Review,RV,"Party-mode review after each task and at sprint close; reports, ADR proposals, correction tasks, backlog.",,,5-run,forge-run,,false,sprints/*/revisoes,review report
+Forge,forge-meeting,Meeting notes,MT,"Register a meeting and propose, item by item, updates to PRD, gaps, ADRs, epics and sprint.",,,anytime,,,false,meetings,meeting summary
+Forge,forge-hardening,Hardening,HD,"Review the sensitive decisions agents took alone, decide in batch and plan pre-production work.",,,anytime,,,false,docs/hardening,hardening report
+Forge,forge-purge,Purge,PG,"Convert an old-model project (gaps, provisional decisions, compliance blocks) to the autonomous model and plan the purge sprint.",,,anytime,,,false,docs,purge plan and sprint
+BMad Method,forge-status,Project status,ST,"Show and refresh the project phase computed by script from the files (PRD approved, mandatory ADRs, epics, sprints, sibling repositories) with pending items and the next command.",,,anytime,,,false,STATUS.md,status
+Forge,forge-doctor,Doctor,DR,"Check the project environment (settings, hooks, sibling repos, workspace trust, status in sync) and say what to fix.",,,anytime,,,false,,diagnosis
+Forge,forge-design,Design screens,DS,"Draw the sprint screens in Claude Design (artifact type Design): one screen per surface with the UC states, links indexed in design/telas.md for the frontend; no visual validation; also migrates old .fig/.pen screens",,,4-sprint,forge-sprint,forge-run,false,design/telas,screens
+Forge,forge-kanban,Kanban board,KB,"Task board through the forge-kanban CLI (Rust, pinned): next task, start/done/block on the sprint files, KANBAN.md, central boards; keeps any AI model on track.",,,anytime,,,false,KANBAN.md,board
+Forge,forge-upgrade,Upgrade template,UP,"Bring template improvements (skills, hooks, tools, process docs) into an existing project without touching project files.",,,anytime,,,false,.claude,upgrade plan
+Forge,forge-adopt,Adopt existing project,AO,"Adopt the forge flow in a project already in progress: read-only inventory, non-destructive install, item-by-item proposals for retroactive ADRs and status fixes.",,,anytime,,forge-status,false,_bmad-output/forge/adopt,adoption proposals

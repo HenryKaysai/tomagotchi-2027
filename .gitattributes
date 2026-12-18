@@ -1,0 +1,4 @@
+# Imagens são binárias: sem diff de texto nem merge automático
+*.png binary
+*.jpg binary
+*.webp binary
