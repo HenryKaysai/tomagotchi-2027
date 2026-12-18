@@ -24,9 +24,13 @@ import {
   isPointInAnyHitbox,
   isTauriRuntime,
 } from "./core/overlay/index.ts";
-import { AppStateController, createTrayBridge, UpdateLoopCoordinator } from "./core/state/index.ts";
 import {
-  type ChaosLevel,
+  AppStateController,
+  ChaosLevelSyncCoordinator,
+  createTrayBridge,
+  UpdateLoopCoordinator,
+} from "./core/state/index.ts";
+import {
   LocalStorageProfileTransport,
   type PetProfile,
   ProfileRepository,
@@ -128,7 +132,14 @@ async function bootstrap(): Promise<OverlayApp | null> {
   let needyBubble: NeedyBubbleState | null = null;
   let activeExpression: AxolotlExpression = "neutral";
   let expressionRemainingMs = 0;
-  let persistedChaosLevel: ChaosLevel = profile.chaosLevel;
+  const chaosSync = new ChaosLevelSyncCoordinator({
+    initialProfile: profile,
+    initialChaosLevel: appState.getChaosLevel(),
+    tauriRuntime: isTauriRuntime(),
+    repository,
+    trayBridge,
+  });
+  profile = chaosSync.getProfile();
   let quickMenuOpen = false;
   let interactiveLocked = false;
 
@@ -301,13 +312,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
   appState.subscribe((snapshot) => {
     mischiefScheduler.setChaosLevel(snapshot.chaosLevel);
     quickMenu.updateActiveChaos(snapshot.chaosLevel);
-    profile = { ...profile, chaosLevel: snapshot.chaosLevel };
-
-    if (snapshot.chaosLevel !== persistedChaosLevel) {
-      persistedChaosLevel = snapshot.chaosLevel;
-      void trayBridge.setChaosLevel(snapshot.chaosLevel);
-      void repository.save(profile);
-    }
+    profile = chaosSync.syncFromAppState(snapshot.chaosLevel).profile;
 
     const focusEvaluation = clickThrough.setFocusModePaused(snapshot.focusMode);
     if (focusEvaluation.changed) {
@@ -381,9 +386,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
   });
 
   await trayBridge.onChaosLevelChanged((chaosLevel) => {
-    if (isTauriRuntime()) {
-      persistedChaosLevel = chaosLevel;
-    }
+    chaosSync.markExternalChaosLevel(chaosLevel);
     appState.setChaosLevel(chaosLevel);
   });
 

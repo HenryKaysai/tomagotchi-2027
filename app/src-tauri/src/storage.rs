@@ -3,6 +3,8 @@ use serde_json::Value;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 pub const CURRENT_PROFILE_VERSION: u32 = 1;
 pub const MAX_TEXT_FIELD_LENGTH: usize = 32;
@@ -219,9 +221,32 @@ pub fn profile_file_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(PROFILE_FILE_NAME)
 }
 
-pub fn save_profile_at(path: &Path, profile: &PetProfile) -> Result<PetProfile, String> {
+static PROFILE_IO_LOCK: Mutex<()> = Mutex::new(());
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn lock_profile_io() -> MutexGuard<'static, ()> {
+    PROFILE_IO_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn unique_temp_path(path: &Path) -> PathBuf {
+    let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(PROFILE_FILE_NAME);
+    let tmp_name = format!("{file_name}.{pid}.{seq}.tmp");
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    }
+}
+
+fn save_profile_at_unlocked(path: &Path, profile: &PetProfile) -> Result<PetProfile, String> {
     let clean = sanitize_profile(profile);
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .map_err(|err| format!("failed to create profile directory: {err}"))?;
     }
@@ -229,9 +254,11 @@ pub fn save_profile_at(path: &Path, profile: &PetProfile) -> Result<PetProfile, 
     let json = serde_json::to_string_pretty(&clean)
         .map_err(|err| format!("failed to serialize pet profile: {err}"))?;
 
-    let tmp_path = path.with_extension("json.tmp");
-    fs::write(&tmp_path, json.as_bytes())
-        .map_err(|err| format!("failed to write temporary profile file: {err}"))?;
+    let tmp_path = unique_temp_path(path);
+    if let Err(err) = fs::write(&tmp_path, json.as_bytes()) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("failed to write temporary profile file: {err}"));
+    }
 
     if let Err(rename_err) = fs::rename(&tmp_path, path) {
         // Fallback for filesystems where rename over an existing file can fail.
@@ -245,19 +272,25 @@ pub fn save_profile_at(path: &Path, profile: &PetProfile) -> Result<PetProfile, 
     Ok(clean)
 }
 
+pub fn save_profile_at(path: &Path, profile: &PetProfile) -> Result<PetProfile, String> {
+    let _guard = lock_profile_io();
+    save_profile_at_unlocked(path, profile)
+}
+
 #[must_use]
 pub fn load_or_init_profile_at(path: &Path) -> ProfileLoadResult {
+    let _guard = lock_profile_io();
     match fs::read_to_string(path) {
         Ok(contents) => {
             let result = parse_or_recover_profile(&contents);
             if result.recovered {
-                let _ = save_profile_at(path, &result.profile);
+                let _ = save_profile_at_unlocked(path, &result.profile);
             }
             result
         }
         Err(err) if err.kind() == ErrorKind::NotFound => {
             let default_profile = PetProfile::default();
-            let _ = save_profile_at(path, &default_profile);
+            let _ = save_profile_at_unlocked(path, &default_profile);
             ProfileLoadResult {
                 profile: default_profile,
                 recovered: true,
@@ -378,6 +411,71 @@ mod tests {
 
         let after_recovery = load_or_init_profile_at(&path);
         assert!(!after_recovery.recovered);
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn serializes_concurrent_saves_and_loads_without_corruption_or_temp_collision() {
+        let path = temp_profile_path("concurrent_writes");
+        let dir = path.parent().expect("temp dir parent").to_path_buf();
+
+        let init = load_or_init_profile_at(&path);
+        assert!(init.recovered);
+
+        let thread_count = 8usize;
+        let iterations = 25usize;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(thread_count));
+        let mut handles = Vec::with_capacity(thread_count);
+
+        for worker_idx in 0..thread_count {
+            let thread_path = path.clone();
+            let thread_barrier = std::sync::Arc::clone(&barrier);
+            let chaos = match worker_idx % 3 {
+                0 => ChaosLevel::Calm,
+                1 => ChaosLevel::Normal,
+                _ => ChaosLevel::Mischievous,
+            };
+
+            handles.push(std::thread::spawn(move || {
+                thread_barrier.wait();
+                for step in 0..iterations {
+                    let profile = PetProfile {
+                        name: format!("Axo-{worker_idx}-{step}"),
+                        chaos_level: chaos,
+                        ..PetProfile::default()
+                    };
+                    let saved = save_profile_at(&thread_path, &profile)
+                        .expect("concurrent save_profile_at must succeed");
+                    assert_eq!(saved.chaos_level, chaos);
+
+                    let loaded = load_or_init_profile_at(&thread_path);
+                    assert!(
+                        !loaded.recovered,
+                        "concurrent load must never observe partial or corrupted JSON"
+                    );
+                    assert!(loaded.profile.name.starts_with("Axo-"));
+                }
+            }));
+        }
+
+        for handle in handles {
+            handle.join().expect("worker thread must finish cleanly");
+        }
+
+        let final_state = load_or_init_profile_at(&path);
+        assert!(!final_state.recovered);
+        assert!(final_state.profile.name.starts_with("Axo-"));
+
+        let leftover_tmp_files: Vec<_> = fs::read_dir(&dir)
+            .expect("read profile dir")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftover_tmp_files.is_empty(),
+            "no temporary files should remain after serialized saves"
+        );
 
         let _ = fs::remove_dir_all(dir);
     }
