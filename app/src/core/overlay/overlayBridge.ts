@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ActiveWindowRect } from "../motion/index.ts";
 import type { HitboxRect, Point, WorkAreaBounds } from "./clickThrough.ts";
 
 export interface OverlayBridge {
@@ -7,6 +8,7 @@ export interface OverlayBridge {
   updateHitboxes(hitboxes: readonly HitboxRect[]): Promise<void>;
   setInteractiveLock(locked: boolean): Promise<void>;
   syncBounds(): Promise<WorkAreaBounds | null>;
+  getActiveWindowRect(): Promise<ActiveWindowRect | null>;
   onBoundsChanged(handler: (bounds: WorkAreaBounds) => void): Promise<UnlistenFn>;
   onCursorMoved(handler: (point: Point) => void): Promise<UnlistenFn>;
 }
@@ -30,6 +32,10 @@ export class TauriOverlayBridge implements OverlayBridge {
 
   async syncBounds(): Promise<WorkAreaBounds | null> {
     return invoke<WorkAreaBounds | null>("sync_overlay_bounds");
+  }
+
+  async getActiveWindowRect(): Promise<ActiveWindowRect | null> {
+    return invoke<ActiveWindowRect | null>("get_active_window_rect");
   }
 
   async onBoundsChanged(handler: (bounds: WorkAreaBounds) => void): Promise<UnlistenFn> {
@@ -63,6 +69,10 @@ export class BrowserFallbackOverlayBridge implements OverlayBridge {
       height: window.innerHeight,
       scaleFactor: window.devicePixelRatio || 1,
     };
+  }
+
+  async getActiveWindowRect(): Promise<ActiveWindowRect | null> {
+    return null;
   }
 
   async onBoundsChanged(_handler: (bounds: WorkAreaBounds) => void): Promise<UnlistenFn> {

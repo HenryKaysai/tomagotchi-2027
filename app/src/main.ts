@@ -14,7 +14,13 @@ import {
   type NeedyBubbleState,
   stepNeedyBubble,
 } from "./core/mischief/index.ts";
-import { DEFAULT_PET_SIZE, type MotionPoint, PetMotionEngine } from "./core/motion/index.ts";
+import {
+  type ActiveWindowRect,
+  DEFAULT_PET_SIZE,
+  type MotionPoint,
+  PetMotionEngine,
+  WindowPerchPlanner,
+} from "./core/motion/index.ts";
 import {
   ClickThroughController,
   createOverlayBridge,
@@ -50,12 +56,14 @@ import {
 
 const HITBOX_PADDING = 10;
 const HITBOX_IPC_THRESHOLD_PX = 2;
+const ACTIVE_WINDOW_POLL_INTERVAL_MS = 180;
 
 interface OverlayApp {
   profile: PetProfile;
   clickThrough: ClickThroughController;
   appState: AppStateController;
   motionEngine: PetMotionEngine;
+  windowPerchPlanner: WindowPerchPlanner;
   mischiefScheduler: MischiefScheduler;
   shakeDetector: MouseShakeDetector;
   interactionController: PetInteractionController;
@@ -136,8 +144,12 @@ async function bootstrap(): Promise<OverlayApp | null> {
     bounds: viewport,
     petSize: DEFAULT_PET_SIZE,
   });
+  const windowPerchPlanner = new WindowPerchPlanner({
+    petSize: DEFAULT_PET_SIZE,
+  });
   const mischiefScheduler = new MischiefScheduler({
     chaosLevel: appState.getChaosLevel(),
+    enableWindowPerch: true,
   });
   const shakeDetector = new MouseShakeDetector();
   const interactionController = new PetInteractionController({
@@ -148,6 +160,10 @@ async function bootstrap(): Promise<OverlayApp | null> {
   let elapsedSeconds = 0;
   let lastSyncedHitboxes: HitboxRect[] | null = null;
   let latestCursor: MotionPoint | null = null;
+  let latestActiveWindow: ActiveWindowRect | null = null;
+  let activeWindowPollAccumMs = 0;
+  let perchQueryPending = false;
+  let perchRequestSeq = 0;
   const bubbleSystem = new BubbleSystem();
   let interactionParticles: InteractionParticle[] = [];
   let needyBubble: NeedyBubbleState | null = null;
@@ -164,8 +180,41 @@ async function bootstrap(): Promise<OverlayApp | null> {
   let quickMenuOpen = false;
   let interactiveLocked = false;
 
+  const cancelWindowPerch = (): void => {
+    perchRequestSeq += 1;
+    activeWindowPollAccumMs = 0;
+    windowPerchPlanner.cancel();
+  };
+
   const applyMischiefEvent = (event: MischiefEvent): void => {
-    if (event.target && event.motionState) {
+    if (event.kind === "window_perch") {
+      const seq = ++perchRequestSeq;
+      activeWindowPollAccumMs = 0;
+      void overlayBridge
+        .getActiveWindowRect()
+        .catch(() => null)
+        .then((activeRect) => {
+          if (
+            seq !== perchRequestSeq ||
+            appState.isFocusMode() ||
+            interactionController.isDragging() ||
+            treatManager.isActive()
+          ) {
+            return;
+          }
+          latestActiveWindow = activeRect;
+          const plan = windowPerchPlanner.beginPerch(activeRect, motionEngine.getUsableBounds(), {
+            petPosition: motionEngine.getState(),
+            durationMs: event.durationMs,
+          });
+          motionEngine.setTarget(plan.target, "edge_peek", {
+            speed: event.speedPxPerSec ?? 96,
+            durationSec: event.durationMs / 1000,
+            edgeSide: plan.edgeSide,
+          });
+        });
+    } else if (event.target && event.motionState) {
+      cancelWindowPerch();
       motionEngine.setTarget(event.target, event.motionState, {
         speed: event.speedPxPerSec ?? undefined,
         durationSec: event.durationMs / 1000,
@@ -223,6 +272,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     needyBubble = null;
 
     if (result.event === "dragStart" || result.event === "dragMove") {
+      cancelWindowPerch();
       syncInteractiveLock();
       if (result.position) {
         motionEngine.setPosition(result.position.x, result.position.y);
@@ -239,6 +289,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
 
     if (result.event === "poke" && result.state === "grumpy_cute") {
+      cancelWindowPerch();
       activeExpression = "neutral";
       expressionRemainingMs = 0;
     }
@@ -248,6 +299,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     if (appState.isFocusMode()) {
       return;
     }
+    cancelWindowPerch();
     mischiefScheduler.notifyUserInteraction();
     needyBubble = null;
     activeExpression = "neutral";
@@ -331,14 +383,45 @@ async function bootstrap(): Promise<OverlayApp | null> {
       }
 
       const treatsActive = treatManager.isActive();
+      if (!isDragging && !treatsActive && windowPerchPlanner.isActive()) {
+        activeWindowPollAccumMs += deltaMs;
+        if (activeWindowPollAccumMs >= ACTIVE_WINDOW_POLL_INTERVAL_MS && !perchQueryPending) {
+          activeWindowPollAccumMs = 0;
+          perchQueryPending = true;
+          const seq = perchRequestSeq;
+          void overlayBridge
+            .getActiveWindowRect()
+            .catch(() => null)
+            .then((rect) => {
+              if (seq === perchRequestSeq) {
+                latestActiveWindow = rect;
+              }
+            })
+            .finally(() => {
+              perchQueryPending = false;
+            });
+        }
+
+        const perchOutcome = windowPerchPlanner.step({
+          deltaMs,
+          activeWindow: latestActiveWindow,
+          bounds: motionEngine.getUsableBounds(),
+          petPosition: motionEngine.getState(),
+        });
+        if (perchOutcome.released && perchOutcome.releaseReason !== "duration_elapsed") {
+          motionEngine.resumeSwimming();
+        }
+      }
+
+      const perchActive = windowPerchPlanner.isActive();
       const event = mischiefScheduler.step({
         deltaMs,
         cursor: latestCursor,
         petPosition: motionEngine.getState(),
         bounds: motionEngine.getUsableBounds(),
-        paused: isDragging || treatsActive,
+        paused: isDragging || treatsActive || perchActive,
       });
-      if (event && !isDragging && !treatsActive) {
+      if (event && !isDragging && !treatsActive && !perchActive) {
         applyMischiefEvent(event);
       }
     },
@@ -353,6 +436,12 @@ async function bootstrap(): Promise<OverlayApp | null> {
       const treatExpression: AxolotlExpression | null =
         treatState === "eating" ? "happy" : treatState === "chasing_treat" ? "curious" : null;
       const isEating = !interactionController.isActive() && treatState === "eating";
+      const perchState = windowPerchPlanner.getState();
+      const isPerching =
+        !isDragging &&
+        treatState === "idle" &&
+        perchState.mode !== "inactive" &&
+        (perchState.arrived || motionState.state === "edge_peek");
 
       const effectiveExpression = interactionController.isActive()
         ? interactionController.getExpression()
@@ -367,6 +456,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
         expression: effectiveExpression,
         isDragging,
         isEating,
+        isPerching,
         grumpyIntensity: interactionController.getGrumpyIntensity(),
       });
       renderBubbles(ctx, bubbleSystem.getBubbles(), visibilityAlpha);
@@ -375,6 +465,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
       renderNeedySpeechBubble(ctx, motionState, needyBubble, viewport, visibilityAlpha);
     },
     onFocusModeIdle: () => {
+      cancelWindowPerch();
+      latestActiveWindow = null;
       interactionController.reset();
       treatManager.clear();
       bubbleSystem.clear();
@@ -406,6 +498,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
     }
 
     if (snapshot.focusMode) {
+      cancelWindowPerch();
+      latestActiveWindow = null;
       bubbleSystem.clear();
       lastSyncedHitboxes = null;
       interactionParticles = [];
@@ -454,6 +548,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
 
     const shake = shakeDetector.recordSample(latestCursor, timestampMs);
     if (shake.summoned && !treatManager.isActive()) {
+      cancelWindowPerch();
       needyBubble = null;
       const summonEvent = mischiefScheduler.triggerSummon(
         latestCursor,
@@ -493,6 +588,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
 
     const popResult = bubbleSystem.popAtPoint(point);
     if (popResult.popped && popResult.bubble) {
+      cancelWindowPerch();
       mischiefScheduler.notifyUserInteraction();
       needyBubble = null;
       if (!interactionController.isDragging() && !treatManager.isActive()) {
@@ -608,6 +704,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
       return;
     }
     event.preventDefault();
+    cancelWindowPerch();
     mischiefScheduler.notifyUserInteraction();
     needyBubble = null;
     quickMenu.open(event.clientX, event.clientY, appState.getChaosLevel());
@@ -618,6 +715,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
     clickThrough,
     appState,
     motionEngine,
+    windowPerchPlanner,
     mischiefScheduler,
     shakeDetector,
     interactionController,

@@ -27,7 +27,7 @@ app/
 │   │   ├── overlay/        # Click-through seletivo por hitbox e ponte com a janela nativa
 │   │   ├── storage/        # Schema, validação e fallback seguro do PetProfile
 │   │   ├── state/          # Estado global da aplicação (ex.: Modo Foco, S01-AP-02)
-│   │   ├── motion/         # Motor de nado autônomo e limites da área útil (S01-AP-03)
+│   │   ├── motion/         # Motor de nado autônomo, limites da área útil e pouso em janela (S01-AP-03, S02-AP-03)
 │   │   ├── mischief/       # Agendador de travessuras e chacoalhar do mouse (S01-AP-04)
 │   │   ├── treats/         # Sistema de petiscos e alimentação na tela (S02-AP-01)
 │   │   └── interaction/    # Máquina de interações (carinho, cutucar, arrastar/soltar, S01-AP-05)
@@ -39,7 +39,7 @@ app/
     ├── tauri.conf.json     # Janela overlay transparente, frameless, always-on-top e sem foco automático
     ├── capabilities/       # Permissões ACL da janela principal (default.json)
     ├── icons/              # Ícones PNG/ICO usados no bundle e janela
-    └── src/                # Janela overlay (overlay.rs), bandeja (tray.rs), persistência (storage.rs) e comandos (lib.rs)
+    └── src/                # Janela overlay (overlay.rs), janela ativa (active_window.rs), bandeja (tray.rs), persistência (storage.rs) e comandos (lib.rs)
 ```
 
 > **Separação entre simulação e renderização ([ADR-003](../decisions/ADR-003-estrategia-de-testes.md)):** toda regra de comportamento, física simplificada, colisões de borda, agendador e serialização fica em `app/src/core/` como funções/classes puras testáveis sem DOM/Canvas; `app/src/render/` apenas consome o estado calculado e desenha no Canvas 2D.
@@ -116,7 +116,7 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Janela overlay (`app/src-tauri/tauri.conf.json`, `src/overlay.rs`):** transparente, sem bordas, `alwaysOnTop`, `skipTaskbar`, `focus: false`, ajustada à `work_area` do monitor principal e com evento `"overlay://bounds-changed"` ao alterar escala/resolução.
 - **Click-through seletivo:** inicia ignorando eventos de cursor (`set_ignore_cursor_events(true)`), monitora a posição global do cursor no backend Rust contra as hitboxes registradas e aceita bloqueio temporário durante arraste (`set_interactive_lock`).
-- **Comandos Tauri expostos:** `load_pet_profile`, `save_pet_profile`, `set_ignore_cursor_events`, `update_hitboxes`, `set_interactive_lock`, `sync_overlay_bounds`, `get_app_state`, `set_focus_mode`, `set_chaos_level`.
+- **Comandos Tauri expostos:** `load_pet_profile`, `save_pet_profile`, `set_ignore_cursor_events`, `update_hitboxes`, `set_interactive_lock`, `sync_overlay_bounds`, `get_active_window_rect`, `get_app_state`, `set_focus_mode`, `set_chaos_level`.
 - **Persistência local (`pet-profile.json` em `app_data_dir`):** schema `PetProfile` (`species`, `colorVariant`, `name`, `chaosLevel`, `autostart`, `version`) com valores padrão (`axolotl`, `pink`, `"Axolote"`, `normal`, `false`, `1`), acesso serializado por `Mutex` + arquivo temporário único em `src-tauri/src/storage.rs` e recuperação automática diante de JSON ausente ou corrompido.
 
 ## Bandeja do sistema e Modo Foco (S01-AP-02)
@@ -149,6 +149,11 @@ cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
 
 - **Ciclo de vida e hit-testing (`app/src/core/mischief/bubbles.ts`, `app/src/core/overlay/clickThrough.ts`):** `BubbleSystem` gerencia bolhas clicáveis (`Bubble`) com subida suave, desvanecimento gradual próximo ao topo, descarte automático fora da tela sem acúmulo de memória, detecção circular (`isPointInBubble` / `isPointInCircleHitbox`) e emissão de partículas de respingo (`BubbleSplashParticle`).
 - **Click-through seletivo e reação (`app/src/render/effects.ts`, `app/src/main.ts`):** `ClickThroughController` inclui as hitboxes circulares das bolhas ativas (`setCircleHitboxes` / `getInteractiveHitboxRects`) para que apenas o pet e as bolhas interceptem cliques; ao clicar em uma bolha, `renderBubbleSplashParticles` desenha o respingo e o pet olha/reage brevemente com expressão `curious` ou `happy`.
+
+## Pouso e espiada no topo da janela ativa (S02-AP-03)
+
+- **Consulta nativa sem roubar foco (`app/src-tauri/src/active_window.rs`, `app/src/core/overlay/overlayBridge.ts`):** comando `get_active_window_rect()` consulta a janela em foco via Win32 (`GetForegroundWindow`, `IsWindowVisible`, `IsIconic`, `IsZoomed` e `GetWindowRect`) no Windows — ignorando a própria janela do pet e convertendo para coordenadas lógicas da área útil — e retorna `None` com segurança em ambientes sem suporte (Linux/Wayland e navegador).
+- **Planejador puro e fallback (`app/src/core/motion/perch.ts`, `app/src/core/mischief/mischiefScheduler.ts`, `app/src/render/axolotl.ts`):** `WindowPerchPlanner` calcula o pouso sobre a borda superior da janela ativa quando há margem visível, faz fallback para a borda superior ou inferior da tela quando maximizada/indisponível e libera o pet suavemente via `PetMotionEngine.resumeSwimming()` se a janela perder foco, se mover ou for maximizada; `renderAxolotl` aplica a pose de espiada olhando para baixo com balanço suave da cauda.
 
 ## Convenções do projeto
 

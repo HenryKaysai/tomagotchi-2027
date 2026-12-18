@@ -10,6 +10,7 @@ export interface AxolotlRenderOptions {
   scale?: number | undefined;
   isDragging?: boolean | undefined;
   isEating?: boolean | undefined;
+  isPerching?: boolean | undefined;
   grumpyIntensity?: number | undefined;
 }
 
@@ -275,10 +276,11 @@ function drawFace(
   timeSeconds: number,
   grumpyIntensity: number,
   isEating: boolean,
+  isPerching: boolean,
 ): void {
   const blinkCycle = timeSeconds % 4.2;
   const isBlinking = blinkCycle > 4.04;
-  const isCurious = expression === "curious" || state.state === "edge_peek";
+  const isCurious = expression === "curious" || state.state === "edge_peek" || isPerching;
   const puffAmount = expression === "grumpy_cute" ? clamp(grumpyIntensity, 0, 1) : 0;
 
   if (puffAmount > 0.02) {
@@ -314,7 +316,7 @@ function drawFace(
     { x: 31.2, y: -3.2, r: isCurious ? 3.3 : 2.95 },
   ];
 
-  const lookOffsetY = clamp(state.vy / 120, -0.7, 0.7);
+  const lookOffsetY = isPerching ? 1.05 : clamp(state.vy / 120, -0.7, 0.7);
   const lookOffsetX = 0.55;
 
   for (const eye of eyePositions) {
@@ -406,10 +408,21 @@ export function renderAxolotl(
   const expression = options.expression ?? "neutral";
   const isDragging = options.isDragging ?? false;
   const isEating = options.isEating ?? false;
+  const isPerching = (options.isPerching ?? false) && !isDragging;
   const grumpyIntensity = options.grumpyIntensity ?? (expression === "grumpy_cute" ? 1 : 0);
-  const speedRatio = isDragging ? 0.55 : clamp(state.speed / 110, 0, 1);
+  const speedRatio = isDragging
+    ? 0.55
+    : isPerching
+      ? Math.max(0.36, clamp(state.speed / 110, 0, 1))
+      : clamp(state.speed / 110, 0, 1);
 
-  const bobAmplitude = isDragging ? 1.4 : state.state === "floating" ? 2.6 : 1.3;
+  const bobAmplitude = isDragging
+    ? 1.4
+    : isPerching
+      ? 1.05
+      : state.state === "floating"
+        ? 2.6
+        : 1.3;
   const eatingHop = isEating ? -Math.abs(Math.sin(timeSeconds * 9.5)) * 2.8 : 0;
   const bobOffset =
     (isDragging
@@ -443,8 +456,10 @@ export function renderAxolotl(
 
   const paddleSwing = isDragging
     ? Math.sin(timeSeconds * 11) * 0.34
-    : Math.sin(motionPhase * 1.45) * (0.1 + speedRatio * 0.26);
-  const limbHangOffset = isDragging ? 0.28 : 0;
+    : isPerching
+      ? Math.sin(motionPhase * 1.1) * 0.08
+      : Math.sin(motionPhase * 1.45) * (0.1 + speedRatio * 0.26);
+  const limbHangOffset = isDragging ? 0.28 : isPerching ? 0.14 : 0;
 
   // Far-side limbs and gills (behind body)
   drawLimb(ctx, palette, -6, 10, -paddleSwing * 0.8 + 0.15 + limbHangOffset, palette.bodyShade);
@@ -463,7 +478,7 @@ export function renderAxolotl(
   drawGillCluster(ctx, palette, 12.5, -3.5, motionPhase, speedRatio, 1, 1);
 
   // Expressive face
-  drawFace(ctx, palette, state, expression, timeSeconds, grumpyIntensity, isEating);
+  drawFace(ctx, palette, state, expression, timeSeconds, grumpyIntensity, isEating, isPerching);
 
   ctx.restore();
 }

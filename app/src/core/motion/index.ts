@@ -1,4 +1,20 @@
 export {
+  type ActiveWindowRect,
+  type BeginPerchOptions,
+  isValidWindowRect,
+  type PerchEdgeSide,
+  type PerchMode,
+  type PerchPlan,
+  type PerchPlanReason,
+  type PerchReleaseReason,
+  type PerchState,
+  type PerchStepInput,
+  type PerchStepOutcome,
+  type PlanPerchOptions,
+  WindowPerchPlanner,
+  type WindowPerchPlannerOptions,
+} from "./perch.ts";
+export {
   clampPointToUsableBounds,
   computePetHitbox,
   computeUsableBounds,

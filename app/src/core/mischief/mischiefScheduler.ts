@@ -54,6 +54,7 @@ export interface MischiefSchedulerOptions {
   chaosLevel?: ChaosLevel | undefined;
   rng?: (() => number) | undefined;
   needyInactivityThresholdMs?: number | undefined;
+  enableWindowPerch?: boolean | undefined;
 }
 
 export interface MischiefStepInput {
@@ -62,6 +63,7 @@ export interface MischiefStepInput {
   petPosition: MotionPoint;
   bounds: UsableMotionBounds;
   paused?: boolean | undefined;
+  enableWindowPerch?: boolean | undefined;
 }
 
 const VALID_CHAOS_LEVELS: ReadonlySet<string> = new Set(["calm", "normal", "mischievous"]);
@@ -77,6 +79,7 @@ function clamp(value: number, min: number, max: number): number {
 export class MischiefScheduler {
   private readonly rng: () => number;
   private readonly needyThresholdOverrideMs: number | null;
+  private readonly windowPerchEnabled: boolean;
 
   private chaosLevel: ChaosLevel;
   private nextMischiefInMs: number;
@@ -88,6 +91,7 @@ export class MischiefScheduler {
   constructor(options: MischiefSchedulerOptions = {}) {
     this.rng = options.rng ?? Math.random;
     this.chaosLevel = isChaosLevel(options.chaosLevel) ? options.chaosLevel : "normal";
+    this.windowPerchEnabled = options.enableWindowPerch ?? false;
     this.needyThresholdOverrideMs =
       options.needyInactivityThresholdMs !== undefined &&
       Number.isFinite(options.needyInactivityThresholdMs) &&
@@ -219,6 +223,15 @@ export class MischiefScheduler {
   }
 
   private createAutonomousMischief(profile: ChaosProfile, input: MischiefStepInput): MischiefEvent {
+    const canPerch = input.enableWindowPerch ?? this.windowPerchEnabled;
+    if (canPerch && this.lastMischiefKind !== "window_perch") {
+      const perchChance =
+        profile.level === "calm" ? 0.24 : profile.level === "normal" ? 0.22 : 0.14;
+      if (this.nextRandom() < perchChance) {
+        return this.createWindowPerchEvent(profile);
+      }
+    }
+
     const roll = this.nextRandom();
     const shouldPeekEdge = input.cursor === null || roll < profile.edgePreference;
 
@@ -236,6 +249,21 @@ export class MischiefScheduler {
     }
 
     return this.createChaseCursorEvent(profile, cursor, input.petPosition, input.bounds);
+  }
+
+  private createWindowPerchEvent(profile: ChaosProfile): MischiefEvent {
+    this.lastMischiefKind = "window_perch";
+    return {
+      kind: "window_perch",
+      target: null,
+      motionState: "edge_peek",
+      edgeSide: "top",
+      speedPxPerSec: Math.round(profile.swimSpeedPxPerSec * 0.92),
+      emitBubblesCount: 1,
+      speechText: null,
+      expression: "curious",
+      durationMs: 4_500,
+    };
   }
 
   private createChaseCursorEvent(

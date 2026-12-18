@@ -1,6 +1,9 @@
+pub mod active_window;
 pub mod overlay;
 pub mod storage;
 pub mod tray;
+
+use crate::active_window::{query_active_window_rect, ActiveWindowRect};
 
 use crate::overlay::{
     configure_overlay_window, spawn_cursor_tracker, sync_window_to_primary_work_area, HitboxRect,
@@ -147,6 +150,28 @@ fn sync_overlay_bounds(
     sync_window_to_primary_work_area(&window, &state)
 }
 
+#[tauri::command]
+fn get_active_window_rect(
+    window: WebviewWindow,
+    state: State<'_, OverlayState>,
+) -> Result<Option<ActiveWindowRect>, String> {
+    let bounds = state
+        .0
+        .lock()
+        .map_err(|_| "overlay state lock poisoned".to_string())?
+        .bounds;
+
+    #[cfg(target_os = "windows")]
+    let self_hwnd = window.hwnd().ok().map(|hwnd| hwnd.0 as usize as u64);
+    #[cfg(not(target_os = "windows"))]
+    let self_hwnd = {
+        let _ = &window;
+        None
+    };
+
+    Ok(query_active_window_rect(self_hwnd, bounds))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -162,6 +187,7 @@ pub fn run() {
             update_hitboxes,
             set_interactive_lock,
             sync_overlay_bounds,
+            get_active_window_rect,
             get_app_state,
             set_focus_mode,
             set_chaos_level

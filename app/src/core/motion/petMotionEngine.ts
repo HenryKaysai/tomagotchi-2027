@@ -399,7 +399,9 @@ export class PetMotionEngine {
 
     if (!this.edgeLingering && distance <= EDGE_ARRIVAL_RADIUS) {
       this.edgeLingering = true;
-      this.stateRemainingSec = Math.min(this.stateRemainingSec, this.randomRange(1.0, 2.0));
+      if (!this.hasExplicitTarget) {
+        this.stateRemainingSec = Math.min(this.stateRemainingSec, this.randomRange(1.0, 2.0));
+      }
     }
 
     if (this.stateRemainingSec <= 0) {
@@ -418,9 +420,10 @@ export class PetMotionEngine {
     const dirX = distance > 0.001 ? dx / distance : 0;
     const dirY = distance > 0.001 ? dy / distance : 0;
     const approachScale = distance < 52 ? clamp(distance / 52, 0.35, 1) : 1;
+    const peekSpeed = this.hasExplicitTarget ? this.desiredSpeed : EDGE_PEEK_SPEED;
 
-    let desiredVx = dirX * EDGE_PEEK_SPEED * approachScale;
-    let desiredVy = dirY * EDGE_PEEK_SPEED * approachScale;
+    let desiredVx = dirX * peekSpeed * approachScale;
+    let desiredVy = dirY * peekSpeed * approachScale;
 
     const avoidance = this.computeBorderAvoidance(this.activePeekSide);
     desiredVx += avoidance.x;
@@ -599,8 +602,11 @@ export class PetMotionEngine {
     this.facing = clamp(this.facing + (this.targetFacing - this.facing) * facingAlpha, -1, 1);
 
     const speed = Math.hypot(this.vx, this.vy);
-    const desiredTilt =
-      this.state === "floating" || speed < 4
+    const isPerchingTop =
+      this.state === "edge_peek" && this.edgeLingering && this.activePeekSide === "top";
+    const desiredTilt = isPerchingTop
+      ? 0.14
+      : this.state === "floating" || speed < 4
         ? 0
         : clamp((this.vy / Math.max(40, this.desiredSpeed)) * 0.28, -0.32, 0.32);
 

@@ -2,7 +2,12 @@ import type { EdgeSide, MotionPoint, PetMotionBehaviorState } from "../motion/in
 import type { ChaosLevel } from "../storage/petProfile.ts";
 
 export type MischiefKind =
-  "chase_cursor" | "cross_front_bubbles" | "edge_peek" | "needy_bubble" | "summoned";
+  | "chase_cursor"
+  | "cross_front_bubbles"
+  | "edge_peek"
+  | "window_perch"
+  | "needy_bubble"
+  | "summoned";
 
 export type PetExpressionHint = "neutral" | "happy" | "curious";
 
