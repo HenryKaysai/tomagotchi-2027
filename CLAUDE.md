@@ -39,4 +39,5 @@ Ver [decisions/README.md](decisions/README.md). Regras derivadas de ADRs entram 
 - **Repositório único (`ADR-002`):** código em `app/`, código-fonte em inglês e textos/documentos em pt-BR, sem contrato HTTP externo — ver [ADR-002](decisions/ADR-002-organizacao-do-repositorio.md).
 - **Testes unitários (`ADR-003`):** lógica pura isolada de DOM/Canvas/janela, testada com Vitest (`app/src/**/__tests__/`) e `cargo test` (`app/src-tauri/`) — ver [ADR-003](decisions/ADR-003-estrategia-de-testes.md).
 - **Qualidade e ferramentas (`ADR-004`):** `tsc --noEmit`, Biome (`biome check src`), `cargo fmt --check` e `cargo clippy -- -D warnings`; sem telemetria/rede e sem CI de testes — ver [ADR-004](decisions/ADR-004-qualidade-e-ferramentas.md).
+- **Releases (`ADR-005`):** tag `vX.Y.Z` dispara `.github/workflows/release.yml`, que publica os instaladores de Linux e Windows numa GitHub Release — ver [ADR-005](decisions/ADR-005-distribuicao-por-github-releases.md).
 - **Estrutura e comandos de `app/`:** pré-requisitos, organização de `app/src/` e `app/src-tauri/` e comandos de dev, build, lint e testes em [app/README.md](app/README.md).

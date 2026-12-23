@@ -1,0 +1,66 @@
+# Builds the Linux and Windows installers and attaches them to a GitHub Release (ADR-005).
+# Runs only when a version tag (v*) is pushed, or by hand from the Actions tab. No tests here
+# (ADR-003/ADR-004: unit tests run locally at the end of each sprint).
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+          - platform: windows-latest
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
+          releaseName: "Tomagotchi 2027 v__VERSION__"
+          releaseBody: |
+            Baixe o instalador do seu sistema em **Assets**, logo abaixo:
+
+            - **Windows:** `*_x64-setup.exe` (recomendado) ou `*_x64_en-US.msi`.
+            - **Linux:** `*_amd64.AppImage` (roda direto, sem instalar: dê permissão de execução), `*_amd64.deb` (Ubuntu/Debian) ou `*.x86_64.rpm` (Fedora).
+          releaseDraft: false
+          prerelease: false
