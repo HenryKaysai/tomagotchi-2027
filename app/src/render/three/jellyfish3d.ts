@@ -307,10 +307,16 @@ export function createJellyfish3DRig(): ThreePetRig {
     strandRecords.push(record);
   }
 
+  // Below the tentacle tips: a jellyfish trails its tentacles behind the bell
+  const tailAnchor = new THREE.Object3D();
+  tailAnchor.position.set(0, -1.05, 0);
+  strandsGroup.add(tailAnchor);
+
   let appliedKey = "";
 
   return {
     root,
+    tailAnchor,
     applyPalette(palette: SpeciesColorPalette): void {
       const key = `${palette.body}|${palette.accent}|${palette.accentTip}`;
       if (key === appliedKey) {

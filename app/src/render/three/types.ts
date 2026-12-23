@@ -17,12 +17,18 @@ export interface ThreePetUpdateParams {
   spinAngleRad: number;
   bioluminescenceIntensity: number;
   shockIntensity: number;
+  hopIntensity?: number | undefined;
+  croakIntensity?: number | undefined;
+  /** Exclusive move of the newer species (0..1): puff up, spout, ink cloud, ... */
+  specialIntensity?: number | undefined;
   colorVariant?: string | undefined;
   palette: SpeciesColorPalette;
 }
 
 export interface ThreePetRig {
   readonly root: THREE.Group;
+  /** Point at the tip of the tail (kept up to date by `update`): where the swim wake starts */
+  readonly tailAnchor?: THREE.Object3D;
   applyPalette(palette: SpeciesColorPalette): void;
   update(params: ThreePetUpdateParams): void;
   dispose(): void;

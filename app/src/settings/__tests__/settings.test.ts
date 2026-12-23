@@ -89,6 +89,10 @@ describe("SettingsPanelController", () => {
       autostart: true,
       displayTarget: "all",
       alwaysOnTop: true,
+      bubbleSizePercent: 35,
+      bubbleOpacityPercent: 20,
+      movementMode: "explorer",
+      petSizePercent: 100,
       version: 1,
     });
   });
@@ -158,6 +162,10 @@ describe("SettingsPanelController", () => {
       autostart: true,
       displayTarget: "all",
       alwaysOnTop: true,
+      bubbleSizePercent: 35,
+      bubbleOpacityPercent: 20,
+      movementMode: "explorer",
+      petSizePercent: 100,
       version: 1,
     });
   });
@@ -199,6 +207,48 @@ describe("SettingsPanelController", () => {
     expect(controller.getSnapshot().profile.alwaysOnTop).toBe(false);
     const reloaded = await repo.load();
     expect(reloaded.profile.alwaysOnTop).toBe(false);
+  });
+
+  it("persists bubble size and opacity, clamping out-of-range values", async () => {
+    const repo = new ProfileRepository(new MemoryProfileTransport());
+    const controller = new SettingsPanelController({
+      profileStore: repo,
+      autostartBridge: new BrowserFallbackAutostartBridge(false),
+    });
+
+    await controller.initialize();
+    expect(controller.getSnapshot().profile.bubbleSizePercent).toBe(35);
+    expect(controller.getSnapshot().profile.bubbleOpacityPercent).toBe(20);
+
+    await controller.setBubbleSize(70);
+    await controller.setBubbleOpacity(-10);
+    const reloaded = await repo.load();
+    expect(reloaded.profile.bubbleSizePercent).toBe(70);
+    expect(reloaded.profile.bubbleOpacityPercent).toBe(0);
+  });
+
+  it("persists the movement mode and pet size, ignoring invalid input", async () => {
+    const repo = new ProfileRepository(new MemoryProfileTransport());
+    const controller = new SettingsPanelController({
+      profileStore: repo,
+      autostartBridge: new BrowserFallbackAutostartBridge(false),
+    });
+
+    await controller.initialize();
+    expect(controller.getSnapshot().profile.movementMode).toBe("explorer");
+    expect(controller.getSnapshot().profile.petSizePercent).toBe(100);
+
+    await controller.selectMovementMode("corner");
+    await controller.setPetSize(260);
+    let reloaded = await repo.load();
+    expect(reloaded.profile.movementMode).toBe("corner");
+    expect(reloaded.profile.petSizePercent).toBe(200);
+
+    await controller.selectMovementMode("teleport" as never);
+    await controller.setPetSize(60);
+    reloaded = await repo.load();
+    expect(reloaded.profile.movementMode).toBe("corner");
+    expect(reloaded.profile.petSizePercent).toBe(60);
   });
 });
 

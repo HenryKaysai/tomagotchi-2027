@@ -14,6 +14,8 @@ interface BodyVertexRef {
   z: number;
   t: number;
   isBelly: boolean;
+  /** Weight of the toy-style scale ring on the tail (0 = none, 1 = ring centre) */
+  scale: number;
 }
 
 interface FinVertexRef {
@@ -21,7 +23,8 @@ interface FinVertexRef {
   y: number;
   z: number;
   t: number;
-  isOuterEdge: boolean;
+  /** 0 at the body edge, 1 at the free edge of the membrane */
+  row: number;
 }
 
 interface BodyProfile {
@@ -39,48 +42,107 @@ function sampleBodyProfile(t: number): BodyProfile {
 
   if (clampedT <= 0.3) {
     const headU = clampedT / 0.3;
-    if (headU <= 0.48) {
-      // Very blunt, wide, flat-fronted axolotl cushion head
-      const s = clamp(headU / 0.48, 0, 1);
-      const dome = Math.sin(s * Math.PI * 0.5) ** 0.32;
+    if (headU <= 0.55) {
+      // Flat wedge-shaped snout that widens toward the gills (real axolotl: broad, flat, sloping head)
+      const s = clamp(headU / 0.55, 0, 1);
+      const dome = Math.sin(s * Math.PI * 0.5);
       return {
         x,
-        rx: 0.004 + dome * 0.54,
-        ry: 0.004 + dome * 0.32,
-        centerY: 0.012 + s * 0.01,
+        rx: 0.004 + dome ** 0.5 * 0.64,
+        ry: 0.004 + dome ** 0.55 * 0.3,
+        centerY: -0.035 * (1 - s) ** 1.5 + 0.012,
       };
     }
 
-    // Distinct soft neck tuck behind the broad axolotl cheeks
-    const backU = (headU - 0.48) / 0.52;
+    // Long smooth blend from the wide cheeks into the torso (no neck collar)
+    const backU = (headU - 0.55) / 0.45;
     const ease = 0.5 - 0.5 * Math.cos(backU * Math.PI);
     return {
       x,
-      rx: 0.544 - ease * 0.249,
-      ry: 0.324 - ease * 0.084,
-      centerY: 0.022 - ease * 0.037,
+      rx: 0.644 - ease * 0.284,
+      ry: 0.304 - ease * 0.034,
+      centerY: 0.012 - ease * 0.027,
     };
   }
 
-  if (clampedT <= 0.64) {
-    const u = (clampedT - 0.3) / 0.34;
-    const bellySwell = Math.sin(u * Math.PI) * 0.055;
-    return {
-      x,
-      rx: 0.295 + bellySwell - u * 0.09,
-      ry: 0.24 + bellySwell * 0.75 - u * 0.05,
-      centerY: -0.015 - Math.sin(u * Math.PI) * 0.012,
-    };
-  }
-
-  // Lateral-compressed paddle tail curving gracefully upward
-  const u = (clampedT - 0.64) / 0.36;
+  // Soft oval torso that flows into a real axolotl tail: flattened side to side (a thin,
+  // tall paddle) tapering to a soft tip. The two shapes are cross-faded over the hips so
+  // there is no ring or kink where the tail starts.
+  const torsoU = (clampedT - 0.3) / (TAIL_START - 0.3);
+  const bellySwell = Math.sin(clamp(torsoU, 0, 1) * Math.PI) * 0.035;
+  const torso = {
+    rx: 0.335 + bellySwell - torsoU * 0.065,
+    ry: 0.268 + bellySwell * 0.6 - torsoU * 0.038,
+    centerY: -0.015 - Math.sin(clamp(torsoU, 0, 1) * Math.PI) * 0.012,
+  };
+  const u = clamp((clampedT - TAIL_START) / (1 - TAIL_START), 0, 1);
+  const tail = {
+    rx: Math.max(0.002, 0.2 * (1 - u) ** 1.45 + 0.035 * Math.sqrt(1 - u)),
+    ry: Math.max(0.002, 0.23 * (1 - u) ** 0.85),
+    centerY: -0.015 + u ** 1.6 * 0.025,
+  };
+  const w = smooth01((clampedT - 0.5) / 0.24);
   return {
     x,
-    rx: Math.max(0.002, 0.205 * (1 - u) ** 1.48),
-    ry: Math.max(0.002, 0.19 * (1 - u) ** 0.85),
-    centerY: -0.015 + u ** 1.6 * 0.14,
+    rx: torso.rx + (tail.rx - torso.rx) * w,
+    ry: torso.ry + (tail.ry - torso.ry) * w,
+    centerY: torso.centerY + (tail.centerY - torso.centerY) * w,
   };
+}
+
+const TAIL_START = 0.62;
+
+/** Body parameter t at a given x along the torso and tail (inverse of the profile's x) */
+export function axolotlBodyTAtX(x: number): number {
+  if (x >= 0.26) {
+    return clamp(((0.78 - x) / 0.52) * 0.3, 0, 0.3);
+  }
+  return clamp(0.3 + ((0.26 - x) / 1.62) * 0.7, 0.3, 1);
+}
+
+// Toy-style scale rings, only on the tail (the torso stays smooth)
+const TAIL_SCALE_COUNT = 5;
+/** Weight of the tail scale ring at t: 0 between rings, 1 at a ring centre */
+export function axolotlTailScale(t: number): number {
+  const start = TAIL_START + 0.03;
+  const end = 0.95;
+  if (t <= start || t >= end) {
+    return 0;
+  }
+  const s = ((t - start) / (end - start)) * TAIL_SCALE_COUNT;
+  const f = s - Math.round(s);
+  const width = 0.1;
+  return Math.exp(-(f * f) / (2 * width * width));
+}
+
+function smooth01(v: number): number {
+  const c = clamp(v, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Height of the fin membrane above the back at t: a low crest that starts behind the gills
+ * and grows into the tall tail fin, closing at the tip.
+ */
+export function axolotlDorsalFinHeight(t: number): number {
+  if (t < 0.36 || t >= 1) {
+    return 0;
+  }
+  const rise = smooth01((t - 0.36) / 0.22);
+  if (t <= TAIL_START) {
+    return rise * 0.03;
+  }
+  const u = (t - TAIL_START) / (1 - TAIL_START);
+  return (0.03 + 0.085 * Math.sin(u * Math.PI) ** 1.3) * (1 - u) ** 0.35;
+}
+
+/** Height of the fin membrane under the tail at t (the tail has a fin on both edges) */
+export function axolotlVentralFinHeight(t: number): number {
+  if (t <= TAIL_START + 0.02 || t >= 1) {
+    return 0;
+  }
+  const u = (t - TAIL_START) / (1 - TAIL_START);
+  return 0.065 * Math.sin(u * Math.PI) ** 1.3 * (1 - u) ** 0.35;
 }
 
 function sampleBodySurface(t: number, theta: number): THREE.Vector3 {
@@ -104,6 +166,11 @@ function sampleBodySurface(t: number, theta: number): THREE.Vector3 {
     sin * (p.rx + cheekPuff),
   );
 }
+
+/** Height multiplier of the translucent membrane over the fin height functions */
+const FIN_VEIL_SCALE = 1.8;
+/** How far the membrane reaches past the tail tip */
+const FIN_TIP_REACH = 0.11;
 
 // Welds seam normals along j=0 and j=radialSegments so no dorsal ridge line appears
 function weldCylinderSeamNormals(
@@ -134,7 +201,7 @@ function solveFrontHeadSurface(
   z: number,
 ): { point: THREE.Vector3; normal: THREE.Vector3 } {
   let lo = 0.002;
-  let hi = 0.144; // headU = 0.48
+  let hi = 0.165; // headU = 0.55
 
   for (let iter = 0; iter < 24; iter++) {
     const mid = (lo + hi) * 0.5;
@@ -157,103 +224,68 @@ function solveFrontHeadSurface(
   };
 }
 
-function createTaperedCurveGeometry(
-  curve: THREE.Curve<THREE.Vector3>,
-  tubularSegments: number,
-  radiusStart: number,
-  radiusEnd: number,
-  radialSegments = 18,
-): THREE.BufferGeometry {
-  const frames = curve.computeFrenetFrames(tubularSegments, false);
-  const positions: number[] = [];
-  const indices: number[] = [];
-
-  for (let i = 0; i <= tubularSegments; i++) {
-    const u = i / tubularSegments;
-    const pt = curve.getPointAt(u);
-    const n = frames.normals[i] ?? new THREE.Vector3(0, 1, 0);
-    const b = frames.binormals[i] ?? new THREE.Vector3(0, 0, 1);
-    const r = radiusStart * (1 - u) + radiusEnd * u;
-
-    for (let j = 0; j <= radialSegments; j++) {
-      const phi = (j / radialSegments) * Math.PI * 2;
-      const cos = Math.cos(phi);
-      const sin = Math.sin(phi);
-      positions.push(
-        pt.x + r * (cos * n.x + sin * b.x),
-        pt.y + r * (cos * n.y + sin * b.y),
-        pt.z + r * (cos * n.z + sin * b.z),
-      );
-    }
-  }
-
-  for (let i = 0; i < tubularSegments; i++) {
-    for (let j = 0; j < radialSegments; j++) {
-      const a = i * (radialSegments + 1) + j;
-      const b = (i + 1) * (radialSegments + 1) + j;
-      const c = (i + 1) * (radialSegments + 1) + (j + 1);
-      const d = i * (radialSegments + 1) + (j + 1);
-      indices.push(a, b, d, b, c, d);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  weldCylinderSeamNormals(geo, tubularSegments, radialSegments);
-  return geo;
+interface PaddleGill {
+  group: THREE.Group;
+  geo: THREE.ExtrudeGeometry;
+  length: number;
 }
 
-// High-poly plush gill plumes with velvety overlapping rounded frills
-function createPlushGillPlume(
-  stalkMat: THREE.Material,
-  frillMat: THREE.Material,
-  tipOffset: THREE.Vector3,
-  midArch: THREE.Vector3,
-  side: number,
-  widthScale: number,
-): THREE.Group {
+// Flat, rounded petal-shaped gill (like the articulated toy), broad face turned to the front
+function createPaddleGill(
+  mat: THREE.Material,
+  direction: THREE.Vector3,
+  length: number,
+  width: number,
+): PaddleGill {
+  const hw = width / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -hw * 0.5);
+  shape.quadraticCurveTo(length * 0.45, -hw * 1.05, length * 0.8, -hw);
+  shape.quadraticCurveTo(length * 1.05, -hw * 0.8, length, 0);
+  shape.quadraticCurveTo(length * 1.05, hw * 0.8, length * 0.8, hw);
+  shape.quadraticCurveTo(length * 0.45, hw * 1.05, 0, hw * 0.5);
+  shape.lineTo(0, -hw * 0.5);
+
+  const thickness = 0.028;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.016,
+    bevelSegments: 4,
+    curveSegments: 18,
+  });
+  geo.translate(0, 0, -thickness / 2);
+  geo.computeVertexNormals();
+  const vertexCount = geo.attributes.position?.count ?? 0;
+  geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
+
+  // Shape +X runs along the gill; its flat face (+Z) turns toward the front of the head
+  const d = direction.clone().normalize();
+  const forward = new THREE.Vector3(1, 0, 0);
+  const normal = forward.sub(d.clone().multiplyScalar(forward.dot(d))).normalize();
+  const sideAxis = new THREE.Vector3().crossVectors(normal, d).normalize();
+  const paddle = new THREE.Mesh(geo, mat);
+  paddle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(d, sideAxis, normal));
+
   const group = new THREE.Group();
+  group.add(paddle);
+  return { group, geo, length };
+}
 
-  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), midArch, tipOffset);
-
-  const stalkGeo = createTaperedCurveGeometry(curve, 28, 0.048 * widthScale, 0.02 * widthScale, 18);
-  group.add(new THREE.Mesh(stalkGeo, stalkMat));
-
-  const tipOrb = new THREE.Mesh(new THREE.SphereGeometry(0.026 * widthScale, 18, 14), frillMat);
-  tipOrb.scale.set(1.2, 0.85, 0.85);
-  tipOrb.position.copy(tipOffset);
-  group.add(tipOrb);
-
-  const puffGeo = new THREE.SphereGeometry(0.043 * widthScale, 18, 14);
-  puffGeo.scale(0.68, 1.32, 0.64);
-  const upRef = new THREE.Vector3(0, 1, 0);
-  const stops = [0.2, 0.29, 0.38, 0.47, 0.56, 0.65, 0.74, 0.83, 0.92];
-
-  for (let i = 0; i < stops.length; i++) {
-    const u = stops[i] ?? 0.5;
-    const pt = curve.getPointAt(u);
-    const tan = curve.getTangentAt(u).normalize();
-    const env = (Math.sin(((i + 0.75) / (stops.length + 0.3)) * Math.PI) * 0.8 + 0.38) * widthScale;
-
-    const perpA = new THREE.Vector3(-tan.y, tan.x, side * 0.14).normalize();
-    const perpB = new THREE.Vector3(tan.y, -tan.x, side * 0.14).normalize();
-
-    for (const perp of [perpA, perpB]) {
-      const puff = new THREE.Mesh(puffGeo, frillMat);
-      const dir = new THREE.Vector3()
-        .addScaledVector(perp, 0.76)
-        .addScaledVector(tan, 0.55)
-        .normalize();
-      puff.quaternion.setFromUnitVectors(upRef, dir);
-      puff.position.copy(pt).addScaledVector(dir, 0.03 * env);
-      puff.scale.setScalar(env);
-      group.add(puff);
-    }
+// Pink at the root fading to the skin colour toward the rounded tip
+function paintPaddleGill(gill: PaddleGill, base: THREE.Color, tip: THREE.Color): void {
+  const pos = gill.geo.attributes.position;
+  const col = gill.geo.attributes.color;
+  if (!pos || !col) return;
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const f = clamp(pos.getX(i) / (gill.length * 0.75), 0, 1);
+    const ease = f * f * (3 - 2 * f);
+    c.copy(base).lerp(tip, ease);
+    col.setXYZ(i, c.r, c.g, c.b);
   }
-
-  return group;
+  col.needsUpdate = true;
 }
 
 function createSalamanderLimb(
@@ -262,8 +294,9 @@ function createSalamanderLimb(
   isFront: boolean,
 ): THREE.Group {
   const leg = new THREE.Group();
+  leg.scale.setScalar(1.25);
 
-  const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.11, 14, 20), limbMat);
+  const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.12, 14, 20), limbMat);
   arm.position.set(isFront ? 0.04 : -0.02, -0.055, side * 0.055);
   arm.rotation.z = isFront ? 0.38 : -0.25;
   arm.rotation.x = side * 0.54;
@@ -305,7 +338,7 @@ export function createAxolotl3DRig(): ThreePetRig {
     clearcoat: 0.42,
     clearcoatRoughness: 0.24,
     emissive: 0xfbcfe8,
-    emissiveIntensity: 0.16,
+    emissiveIntensity: 0.1,
   });
 
   const limbMat = new THREE.MeshPhysicalMaterial({
@@ -313,7 +346,7 @@ export function createAxolotl3DRig(): ThreePetRig {
     roughness: 0.32,
     clearcoat: 0.38,
     emissive: 0xfbcfe8,
-    emissiveIntensity: 0.14,
+    emissiveIntensity: 0.1,
   });
 
   const limbShadeMat = new THREE.MeshPhysicalMaterial({
@@ -324,32 +357,13 @@ export function createAxolotl3DRig(): ThreePetRig {
     emissiveIntensity: 0.12,
   });
 
-  const finMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfdf2f8,
-    transparent: true,
-    opacity: 0.62,
-    roughness: 0.22,
-    clearcoat: 0.55,
-    emissive: 0xfbcfe8,
-    emissiveIntensity: 0.12,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-
   const gillMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf472b6,
-    roughness: 0.3,
-    clearcoat: 0.4,
-    emissive: 0xf472b6,
-    emissiveIntensity: 0.14,
-  });
-
-  const frillMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfb7185,
-    roughness: 0.28,
-    clearcoat: 0.42,
-    emissive: 0xf472b6,
-    emissiveIntensity: 0.16,
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.42,
+    clearcoat: 0.25,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.1,
   });
 
   const eyeMat = new THREE.MeshPhysicalMaterial({
@@ -368,10 +382,10 @@ export function createAxolotl3DRig(): ThreePetRig {
     roughness: 0.65,
   });
 
-  // 1. High-poly subdivided Head + Collar + Torso + Paddle Tail mesh
+  // 1. High-poly subdivided head + torso + finned paddle tail mesh
   // Uses cosine-blended ring spacing to pack dense polygons around the curved front snout and tail tip
-  const lengthSegs = 104;
-  const radialSegs = 48;
+  const lengthSegs = 200;
+  const radialSegs = 64;
   const bodyPositions: number[] = [];
   const bodyColors: number[] = [];
   const bodyIndices: number[] = [];
@@ -385,9 +399,17 @@ export function createAxolotl3DRig(): ThreePetRig {
       const theta = (j / radialSegs) * Math.PI * 2;
       const pt = sampleBodySurface(t, theta);
       const cos = Math.cos(theta);
+      // Scale ring: a soft groove in the tail flesh
+      const scale = axolotlTailScale(t);
+      if (scale > 0) {
+        const prof = sampleBodyProfile(t);
+        const k = 1 - scale * 0.13;
+        pt.y = prof.centerY + (pt.y - prof.centerY) * k;
+        pt.z *= k;
+      }
       bodyPositions.push(pt.x, pt.y, pt.z);
       bodyColors.push(1, 1, 1);
-      bodyRefs.push({ x: pt.x, y: pt.y, z: pt.z, t, isBelly: cos < -0.1 });
+      bodyRefs.push({ x: pt.x, y: pt.y, z: pt.z, t, isBelly: cos < -0.1, scale });
     }
   }
 
@@ -411,53 +433,41 @@ export function createAxolotl3DRig(): ThreePetRig {
   weldCylinderSeamNormals(bodyGeo, lengthSegs, radialSegs);
   bodyRoot.add(new THREE.Mesh(bodyGeo, bodyMat));
 
-  // 2. High-poly Smooth Translucent Dorsal + Caudal + Lower-Tail Fin Veil
-  const finSegs = 80;
+  // 1b. Translucent fin membrane: a thin veil from behind the gills along the back, around
+  // the tail tip and back under the tail, like a real axolotl's see-through fin
+  const finSamples: Array<{ t: number; side: number }> = [];
+  const dorsalSegs = 72;
+  const ventralSegs = 30;
+  for (let i = 0; i <= dorsalSegs; i++) {
+    finSamples.push({ t: 0.37 + (1 - 0.37) * (i / dorsalSegs), side: 1 });
+  }
+  for (let i = 0; i <= ventralSegs; i++) {
+    finSamples.push({ t: 1 - (1 - (TAIL_START + 0.02)) * (i / ventralSegs), side: -1 });
+  }
   const finRows = 8;
   const finPositions: number[] = [];
+  const finColors: number[] = [];
   const finIndices: number[] = [];
   const finRefs: FinVertexRef[] = [];
-
-  for (let i = 0; i <= finSegs; i++) {
-    const f = i / finSegs;
-    let innerX: number;
-    let innerY: number;
-    let outerX: number;
-    let outerY: number;
-    let t: number;
-
-    if (f <= 0.74) {
-      const d = f / 0.74;
-      t = 0.34 + d * 0.66;
-      const p = sampleBodyProfile(t);
-      const gentleRipple = 1 + 0.035 * Math.sin(d * Math.PI * 8);
-      const finH = Math.sin(d * Math.PI * 0.92) ** 1.25 * 0.22 * gentleRipple;
-      innerX = p.x;
-      innerY = p.centerY + p.ry * 0.88 - 0.04;
-      outerX = p.x - (d > 0.75 ? (d - 0.75) * 0.28 : 0);
-      outerY = p.centerY + p.ry * 0.92 + finH;
-    } else {
-      const v = (f - 0.74) / 0.26;
-      t = 1.0 - v * 0.3;
-      const p = sampleBodyProfile(t);
-      const tailBellyY = p.centerY - p.ry * 0.88;
-      const lowerH = Math.sin((1 - v) * Math.PI * 0.7) * 0.14;
-      innerX = p.x;
-      innerY = tailBellyY + 0.03;
-      outerX = p.x - (1 - v) * 0.08;
-      outerY = tailBellyY - lowerH;
-    }
-
+  for (const { t, side } of finSamples) {
+    const p = sampleBodyProfile(t);
+    const edgeY = p.centerY + side * p.ry * (side > 0 ? 0.92 : 0.9);
+    const height = side > 0 ? axolotlDorsalFinHeight(t) : axolotlVentralFinHeight(t);
+    const tip = smooth01((t - 0.88) / 0.12);
+    // Root tucked a little inside the body so no gap shows along the seam
+    const innerY = edgeY - side * Math.min(0.03, p.ry * 0.3);
+    const outerX = p.x - tip * FIN_TIP_REACH;
+    const outerY = edgeY + side * (height * FIN_VEIL_SCALE + tip * 0.05);
     for (let j = 0; j <= finRows; j++) {
-      const rowMix = j / finRows;
-      const fx = innerX + (outerX - innerX) * rowMix;
-      const fy = innerY + (outerY - innerY) * rowMix;
-      finPositions.push(fx, fy, 0);
-      finRefs.push({ x: fx, y: fy, z: 0, t, isOuterEdge: rowMix > 0.55 });
+      const row = j / finRows;
+      const x = p.x + (outerX - p.x) * row;
+      const y = innerY + (outerY - innerY) * row;
+      finPositions.push(x, y, 0);
+      finColors.push(1, 1, 1, 1);
+      finRefs.push({ x, y, z: 0, t, row });
     }
   }
-
-  for (let i = 0; i < finSegs; i++) {
+  for (let i = 0; i < finSamples.length - 1; i++) {
     for (let j = 0; j < finRows; j++) {
       const a = i * (finRows + 1) + j;
       const b = (i + 1) * (finRows + 1) + j;
@@ -466,48 +476,50 @@ export function createAxolotl3DRig(): ThreePetRig {
       finIndices.push(a, b, d, b, c, d);
     }
   }
-
   const finGeo = new THREE.BufferGeometry();
   const finPosAttr = new THREE.Float32BufferAttribute(finPositions, 3);
+  // RGBA: the membrane is see-through at the root and more solid toward its free edge
+  const finColorAttr = new THREE.Float32BufferAttribute(finColors, 4);
   finGeo.setAttribute("position", finPosAttr);
+  finGeo.setAttribute("color", finColorAttr);
   finGeo.setIndex(finIndices);
   finGeo.computeVertexNormals();
-  bodyRoot.add(new THREE.Mesh(finGeo, finMat));
+  const finMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    transparent: true,
+    opacity: 1,
+    roughness: 0.4,
+    clearcoat: 0.3,
+    emissive: 0xfbcfe8,
+    emissiveIntensity: 0.55,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const finMesh = new THREE.Mesh(finGeo, finMat);
+  finMesh.renderOrder = 2;
+  bodyRoot.add(finMesh);
 
-  // 3. Plush 6-Plume External Gill Crown framing both sides of the wide face
+  // 2. Gill crown: three flat rounded paddles per side, fanning out from the back of the head
   const gillRoots: Array<{ group: THREE.Group; side: number; idx: number }> = [];
+  const paddleGills: PaddleGill[] = [];
   const gillCrownSpecs = [
-    {
-      root: sampleBodySurface(0.21, 0.88),
-      tip: new THREE.Vector3(-0.22, 0.38, 0.24),
-      mid: new THREE.Vector3(-0.04, 0.24, 0.17),
-      width: 0.94,
-    },
-    {
-      root: sampleBodySurface(0.22, 1.32),
-      tip: new THREE.Vector3(-0.28, 0.16, 0.36),
-      mid: new THREE.Vector3(-0.1, 0.11, 0.23),
-      width: 0.98,
-    },
-    {
-      root: sampleBodySurface(0.23, 1.72),
-      tip: new THREE.Vector3(-0.26, -0.06, 0.33),
-      mid: new THREE.Vector3(-0.1, -0.02, 0.2),
-      width: 0.88,
-    },
+    { t: 0.2, theta: 0.72, dir: new THREE.Vector3(-0.2, 0.85, 0.48), length: 0.38, width: 0.2 },
+    { t: 0.21, theta: 1.32, dir: new THREE.Vector3(-0.22, 0.3, 0.93), length: 0.4, width: 0.21 },
+    { t: 0.22, theta: 1.9, dir: new THREE.Vector3(-0.3, -0.22, 0.9), length: 0.34, width: 0.18 },
   ];
 
   for (const side of [-1, 1]) {
     for (let i = 0; i < gillCrownSpecs.length; i++) {
       const spec = gillCrownSpecs[i];
       if (!spec) continue;
-      const rootPos = new THREE.Vector3(spec.root.x, spec.root.y, side * Math.abs(spec.root.z));
-      const tipVec = new THREE.Vector3(spec.tip.x, spec.tip.y, side * spec.tip.z);
-      const midVec = new THREE.Vector3(spec.mid.x, spec.mid.y, side * spec.mid.z);
-      const gill = createPlushGillPlume(gillMat, frillMat, tipVec, midVec, side, spec.width);
-      gill.position.copy(rootPos);
-      bodyRoot.add(gill);
-      gillRoots.push({ group: gill, side, idx: i });
+      const rootSurf = sampleBodySurface(spec.t, spec.theta);
+      const dir = new THREE.Vector3(spec.dir.x, spec.dir.y, side * spec.dir.z);
+      const gill = createPaddleGill(gillMat, dir, spec.length, spec.width);
+      gill.group.position.set(rootSurf.x, rootSurf.y, side * Math.abs(rootSurf.z) * 0.92);
+      bodyRoot.add(gill.group);
+      paddleGills.push(gill);
+      gillRoots.push({ group: gill.group, side, idx: i });
     }
   }
 
@@ -518,25 +530,25 @@ export function createAxolotl3DRig(): ThreePetRig {
   const upVec = new THREE.Vector3(1, 0, 0);
 
   for (const side of [-1, 1]) {
-    const eyeSurf = solveFrontHeadSurface(0.024, side * 0.225);
+    const eyeSurf = solveFrontHeadSurface(0.03, side * 0.27);
     const eyeGrp = new THREE.Group();
     eyeGrp.position.copy(eyeSurf.point).addScaledVector(eyeSurf.normal, -0.01);
     eyeGrp.quaternion.setFromUnitVectors(upVec, eyeSurf.normal);
     bodyRoot.add(eyeGrp);
 
-    const eyeLens = new THREE.Mesh(new THREE.SphereGeometry(0.054, 28, 22), eyeMat);
-    eyeLens.scale.set(0.76, 1.0, 0.98);
+    const eyeLens = new THREE.Mesh(new THREE.SphereGeometry(0.04, 28, 22), eyeMat);
+    eyeLens.scale.set(0.7, 1.0, 1.0);
     eyeGrp.add(eyeLens);
 
-    const hlBig = new THREE.Mesh(new THREE.SphereGeometry(0.016, 14, 12), whiteMat);
-    hlBig.position.set(0.036, 0.018, side * 0.01);
+    const hlBig = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 14, 12), whiteMat);
+    hlBig.position.set(0.026, 0.013, side * 0.008);
     eyeGrp.add(hlBig);
     openEyes.push(eyeGrp);
 
     const blinkCurve = new THREE.CatmullRomCurve3([
-      solveFrontHeadSurface(0.018, side * 0.175).point.addScaledVector(eyeSurf.normal, 0.012),
-      solveFrontHeadSurface(0.046, side * 0.225).point.addScaledVector(eyeSurf.normal, 0.016),
-      solveFrontHeadSurface(0.018, side * 0.275).point.addScaledVector(eyeSurf.normal, 0.012),
+      solveFrontHeadSurface(0.02, side * 0.225).point.addScaledVector(eyeSurf.normal, 0.012),
+      solveFrontHeadSurface(0.046, side * 0.27).point.addScaledVector(eyeSurf.normal, 0.016),
+      solveFrontHeadSurface(0.02, side * 0.315).point.addScaledVector(eyeSurf.normal, 0.012),
     ]);
     const blinkMesh = new THREE.Mesh(
       new THREE.TubeGeometry(blinkCurve, 18, 0.009, 10, false),
@@ -546,37 +558,32 @@ export function createAxolotl3DRig(): ThreePetRig {
     bodyRoot.add(blinkMesh);
     closedEyes.push(blinkMesh);
 
-    const cheekSurf = solveFrontHeadSurface(-0.068, side * 0.34);
+    const cheekSurf = solveFrontHeadSurface(-0.04, side * 0.4);
     const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.072, 20, 16), blushMat);
     cheek.scale.set(0.32, 0.56, 0.9);
     cheek.position.copy(cheekSurf.point).addScaledVector(cheekSurf.normal, -0.004);
     cheek.quaternion.setFromUnitVectors(upVec, cheekSurf.normal);
     bodyRoot.add(cheek);
     cheeks.push(cheek);
-
-    const nostrilSurf = solveFrontHeadSurface(-0.018, side * 0.068);
-    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 14, 12), mouthMat);
-    nostril.position.copy(nostrilSurf.point).addScaledVector(nostrilSurf.normal, 0.002);
-    bodyRoot.add(nostril);
   }
 
-  const smileCurve = new THREE.CatmullRomCurve3([
-    solveFrontHeadSurface(-0.052, -0.215).point.add(new THREE.Vector3(0.008, 0, 0)),
-    solveFrontHeadSurface(-0.076, -0.105).point.add(new THREE.Vector3(0.009, 0, 0)),
-    solveFrontHeadSurface(-0.08, 0.0).point.add(new THREE.Vector3(0.009, 0, 0)),
-    solveFrontHeadSurface(-0.076, 0.105).point.add(new THREE.Vector3(0.009, 0, 0)),
-    solveFrontHeadSurface(-0.052, 0.215).point.add(new THREE.Vector3(0.008, 0, 0)),
-  ]);
+  const mouthZ = [-0.13, -0.065, 0, 0.065, 0.13];
+  const mouthY = [-0.045, -0.06, -0.064, -0.06, -0.045];
+  const smileCurve = new THREE.CatmullRomCurve3(
+    mouthZ.map((z, i) =>
+      solveFrontHeadSurface(mouthY[i] ?? -0.09, z).point.add(new THREE.Vector3(0.008, 0, 0)),
+    ),
+  );
   const smileMesh = new THREE.Mesh(
-    new THREE.TubeGeometry(smileCurve, 36, 0.0078, 12, false),
+    new THREE.TubeGeometry(smileCurve, 32, 0.0075, 12, false),
     mouthMat,
   );
   bodyRoot.add(smileMesh);
 
-  const openMouthSurf = solveFrontHeadSurface(-0.084, 0);
-  const openMouthMesh = new THREE.Mesh(new THREE.SphereGeometry(0.048, 20, 16), openMouthMat);
+  const openMouthSurf = solveFrontHeadSurface(-0.08, 0);
+  const openMouthMesh = new THREE.Mesh(new THREE.SphereGeometry(0.06, 20, 16), openMouthMat);
   openMouthMesh.scale.set(0.4, 0.78, 1.15);
-  openMouthMesh.position.copy(openMouthSurf.point).addScaledVector(openMouthSurf.normal, 0.004);
+  openMouthMesh.position.copy(openMouthSurf.point).addScaledVector(openMouthSurf.normal, 0.014);
   openMouthMesh.visible = false;
   bodyRoot.add(openMouthMesh);
 
@@ -584,8 +591,8 @@ export function createAxolotl3DRig(): ThreePetRig {
   browsGroup.visible = false;
   for (const side of [-1, 1]) {
     const browCurve = new THREE.CatmullRomCurve3([
-      solveFrontHeadSurface(0.095, side * 0.295).point.add(new THREE.Vector3(0.012, 0, 0)),
-      solveFrontHeadSurface(0.068, side * 0.185).point.add(new THREE.Vector3(0.012, 0, 0)),
+      solveFrontHeadSurface(0.085, side * 0.33).point.add(new THREE.Vector3(0.012, 0, 0)),
+      solveFrontHeadSurface(0.07, side * 0.2).point.add(new THREE.Vector3(0.012, 0, 0)),
     ]);
     browsGroup.add(
       new THREE.Mesh(new THREE.TubeGeometry(browCurve, 14, 0.009, 10, false), mouthMat),
@@ -616,10 +623,31 @@ export function createAxolotl3DRig(): ThreePetRig {
   legBackR.position.set(-0.42, -0.14, -0.195);
   bodyRoot.add(legBackR);
 
+  // Tip of the tail (it rides the body wave in update): where the swim wake starts
+  const tailAnchor = new THREE.Object3D();
+  const TAIL_ANCHOR_T = 0.98;
+  const tailTip = sampleBodyProfile(TAIL_ANCHOR_T);
+  tailAnchor.position.set(tailTip.x, tailTip.centerY, 0);
+  bodyRoot.add(tailAnchor);
+
+  // Each leg rides on the body ring it is attached to: same sideways wave and the same local
+  // heading, so it never slides off the body while the torso undulates
+  const legMounts = [
+    { leg: legFrontL, side: 1, isFront: true },
+    { leg: legFrontR, side: -1, isFront: true },
+    { leg: legBackL, side: 1, isFront: false },
+    { leg: legBackR, side: -1, isFront: false },
+  ].map((mount) => ({
+    ...mount,
+    restZ: mount.leg.position.z,
+    t: axolotlBodyTAtX(mount.leg.position.x),
+  }));
+
   let appliedKey = "";
 
   return {
     root,
+    tailAnchor,
     applyPalette(palette: SpeciesColorPalette): void {
       const key = `${palette.body}|${palette.accent}|${palette.accentTip}|${palette.eye}`;
       if (key === appliedKey) {
@@ -630,32 +658,56 @@ export function createAxolotl3DRig(): ThreePetRig {
       const bodyColor = parseCssColor(palette.body).color;
       const shadeColor = parseCssColor(palette.bodyShade).color;
       const bellyColor = parseCssColor(palette.belly).color;
+      const accentColor = parseCssColor(palette.accent).color;
+      // Soft skin with a hint of the body colour, slightly deeper along the back
+      const skinColor = bellyColor.clone().lerp(bodyColor, 0.5);
+      const backColor = skinColor.clone().lerp(bodyColor, 0.35);
+      // Warm, saturated pink for the gill roots
+      const rosyColor = accentColor.clone().lerp(parseCssColor(palette.accentTip).color, 0.25);
+      // Membrane: pale near the body, a touch of the accent toward the free edge
+      const finRoot = bellyColor.clone().lerp(skinColor, 0.4);
+      const finEdge = bellyColor.clone().lerp(accentColor, 0.45);
+      for (let i = 0; i < finRefs.length; i++) {
+        const ref = finRefs[i];
+        if (!ref) continue;
+        const c = finRoot.clone().lerp(finEdge, ref.row ** 1.4);
+        finColorAttr.setXYZW(i, c.r, c.g, c.b, 0.3 + 0.5 * ref.row ** 1.6);
+      }
+      finColorAttr.needsUpdate = true;
+      finMat.emissive.copy(finRoot);
 
       for (let i = 0; i < bodyRefs.length; i++) {
         const ref = bodyRefs[i];
         if (!ref) continue;
-        const mix = ref.isBelly ? clamp(-ref.y / 0.28, 0, 1) : 0;
-        const c = bodyColor.clone().lerp(bellyColor, mix * 0.9);
+        const prof = sampleBodyProfile(ref.t);
+        const rel = (ref.y - prof.centerY) / Math.max(0.01, prof.ry);
+        const belly = ref.isBelly ? clamp(-rel, 0, 1) : 0;
+        const back = clamp(rel, 0, 1) * (ref.t > 0.26 ? 1 : 0.4);
+        const c = skinColor
+          .clone()
+          .lerp(backColor, back * 0.6)
+          .lerp(bellyColor, belly * 0.6)
+          .lerp(rosyColor, ref.scale * 0.8);
         bodyColorAttr.setXYZ(i, c.r, c.g, c.b);
       }
       bodyColorAttr.needsUpdate = true;
 
-      bodyMat.emissive.copy(bodyColor);
-      limbMat.color.copy(bodyColor);
-      limbMat.emissive.copy(bodyColor);
-      limbShadeMat.color.copy(bodyColor.clone().lerp(shadeColor, 0.45));
+      bodyMat.emissive.copy(skinColor);
+      limbMat.color.copy(skinColor);
+      limbMat.emissive.copy(skinColor);
+      limbShadeMat.color.copy(skinColor.clone().lerp(shadeColor, 0.3));
       limbShadeMat.emissive.copy(limbShadeMat.color);
-      finMat.color.copy(bellyColor.clone().lerp(parseCssColor(palette.fin).color, 0.35));
-      finMat.emissive.copy(bodyColor);
-      gillMat.color.copy(parseCssColor(palette.accent).color);
-      gillMat.emissive.copy(gillMat.color);
-      frillMat.color.copy(parseCssColor(palette.accentTip).color);
-      frillMat.emissive.copy(gillMat.color);
+      const gillBase = rosyColor.clone();
+      for (const gill of paddleGills) {
+        paintPaddleGill(gill, gillBase, skinColor.clone().lerp(accentColor, 0.35));
+      }
+      gillMat.emissive.copy(skinColor);
       eyeMat.color.copy(parseCssColor(palette.eye).color);
       mouthMat.color.copy(
         parseCssColor(palette.outline).color.lerp(parseCssColor(palette.eye).color, 0.45),
       );
       blushMat.color.copy(parseCssColor(palette.cheek).color);
+      blushMat.opacity = 0.34;
     },
     update(params: ThreePetUpdateParams): void {
       const {
@@ -679,11 +731,12 @@ export function createAxolotl3DRig(): ThreePetRig {
 
       const normFacing = clamp(state.facing, -1, 1);
       const baseYaw = (1 - normFacing) * 0.5 * Math.PI;
-      const threeQuarterBias = normFacing >= 0 ? -0.62 : 0.62;
+      // Mostly front-facing 3/4 view: shows the wide flat head framed by the gill crown
+      const threeQuarterBias = normFacing >= 0 ? -0.6 : 0.6;
       root.rotation.y = baseYaw + threeQuarterBias;
       root.rotation.z =
         clamp(state.tilt, -0.45, 0.45) + (isDragging ? Math.sin(timeSeconds * 8.2) * 0.14 : 0);
-      root.rotation.x = 0.06 + Math.sin(motionPhase * 0.7) * 0.035;
+      root.rotation.x = 0.3 + Math.sin(motionPhase * 0.7) * 0.035;
 
       const bobAmp = isDragging
         ? 0.06
@@ -696,11 +749,14 @@ export function createAxolotl3DRig(): ThreePetRig {
       bodyRoot.position.y = Math.sin(motionPhase * 0.9) * bobAmp + eatingHop;
       bodyRoot.position.x = 0.28;
 
-      const waveAmp = 0.1 + speedRatio * 0.19;
+      const waveAmp = 0.12 + speedRatio * 0.27;
       const waveOffset = (t: number): number => {
-        const w = t < 0.31 ? 0 : ((t - 0.31) / 0.69) ** 1.42;
+        const w = t < 0.22 ? 0 : ((t - 0.22) / 0.78) ** 1.3;
         return Math.sin(motionPhase * 1.45 - t * 4.5) * waveAmp * w;
       };
+
+      // Whole-body S-curve: the head swings against the tail like a real swimming axolotl
+      bodyRoot.rotation.y = Math.sin(motionPhase * 1.45 - 0.9) * 0.085 * (0.35 + speedRatio);
 
       for (let i = 0; i < bodyRefs.length; i++) {
         const ref = bodyRefs[i];
@@ -708,15 +764,16 @@ export function createAxolotl3DRig(): ThreePetRig {
         bodyPosAttr.setXYZ(i, ref.x, ref.y, ref.z + waveOffset(ref.t));
       }
       bodyPosAttr.needsUpdate = true;
+      tailAnchor.position.z = waveOffset(TAIL_ANCHOR_T);
       bodyGeo.computeVertexNormals();
       weldCylinderSeamNormals(bodyGeo, lengthSegs, radialSegs);
 
+      // The membrane follows the body wave, its free edge trailing a little behind
       for (let i = 0; i < finRefs.length; i++) {
         const ref = finRefs[i];
         if (!ref) continue;
-        const flutter = ref.isOuterEdge
-          ? Math.sin(motionPhase * 1.45 - ref.t * 4.8 - 0.55) * 0.045 * (0.5 + speedRatio)
-          : 0;
+        const flutter =
+          Math.sin(motionPhase * 1.45 - ref.t * 4.8 - 0.55) * 0.04 * (0.5 + speedRatio) * ref.row;
         finPosAttr.setXYZ(i, ref.x, ref.y, ref.z + waveOffset(ref.t) + flutter);
       }
       finPosAttr.needsUpdate = true;
@@ -727,19 +784,34 @@ export function createAxolotl3DRig(): ThreePetRig {
           Math.sin(motionPhase * 1.4 + gill.idx * 0.75 + gill.side * 0.35) *
           (0.08 + speedRatio * 0.09);
         gill.group.rotation.y = gill.side * (sway + yawnIntensity * 0.15);
-        gill.group.rotation.z = sway * 0.38 + yawnIntensity * (1 - gill.idx) * 0.1;
+        gill.group.rotation.z =
+          sway * 0.38 + yawnIntensity * (1 - gill.idx) * 0.1 + speedRatio * 0.12;
       }
 
-      const paddle = isDragging
-        ? Math.sin(timeSeconds * 11) * 0.3
-        : isPerching
-          ? Math.sin(motionPhase * 1.1) * 0.08
-          : Math.sin(motionPhase * 1.45) * (0.1 + speedRatio * 0.22);
-      const hang = isDragging ? 0.18 : isPerching ? 0.12 + edgeClingIntensity * 0.12 : 0;
-      legFrontL.rotation.z = -paddle - hang;
-      legBackR.rotation.z = -paddle * 0.9 - hang;
-      legFrontR.rotation.z = paddle - hang;
-      legBackL.rotation.z = paddle * 0.9 - hang;
+      // Coordinated gait in step with the body wave: diagonal pairs (front-left with
+      // back-right) stroke together; the faster it swims, the more the legs fold back
+      // against the body and the smaller the stroke, like a real axolotl
+      const gaitPhase = isDragging ? timeSeconds * 6 : motionPhase * 1.45;
+      const strokeAmp = isDragging ? 0.22 : isPerching ? 0.07 : 0.2 * (1 - speedRatio * 0.65);
+      const fold =
+        (isDragging ? 0.2 : isPerching ? 0.12 + edgeClingIntensity * 0.12 : 0.1) + speedRatio * 0.6;
+      const tuck = speedRatio * 0.22;
+      const xAt = (t: number): number => sampleBodyProfile(t).x;
+      for (const mount of legMounts) {
+        // Follow the torso's sideways wave and turn with its local heading
+        const e = 0.01;
+        const slope =
+          (waveOffset(mount.t + e) - waveOffset(mount.t - e)) /
+          (xAt(mount.t + e) - xAt(mount.t - e));
+        mount.leg.position.z = mount.restZ + waveOffset(mount.t);
+        mount.leg.rotation.order = "YZX";
+        mount.leg.rotation.y = -Math.atan(slope);
+        const diagonal = mount.isFront === mount.side > 0 ? 1 : -1;
+        const stroke = Math.sin(gaitPhase + (diagonal > 0 ? 0 : Math.PI)) * strokeAmp;
+        mount.leg.rotation.z = stroke * (mount.isFront ? 1 : 0.85) - fold;
+        // Paws pulled in toward the belly while swimming fast
+        mount.leg.rotation.x = mount.side * tuck;
+      }
 
       const blinkCycle = timeSeconds % 4.2;
       const isBlinking = blinkCycle > 4.04;
@@ -757,7 +829,7 @@ export function createAxolotl3DRig(): ThreePetRig {
       for (const cheek of cheeks) {
         cheek.scale.set(0.32 + puff * 0.12, 0.56 + puff * 0.24, 0.9 + puff * 0.28);
       }
-      blushMat.opacity = 0.34 + puff * 0.36;
+      blushMat.opacity = 0.34 + puff * 0.3;
 
       browsGroup.visible = expression === "grumpy_cute";
       if (isEating) {
@@ -773,7 +845,8 @@ export function createAxolotl3DRig(): ThreePetRig {
         smileMesh.visible = false;
         openMouthMesh.visible = false;
       } else {
-        smileMesh.visible = true;
+        // Like the toy: no mouth at rest, a tiny smile when happy
+        smileMesh.visible = expression === "happy";
         openMouthMesh.visible = false;
       }
     },

@@ -69,6 +69,18 @@ async function bootstrapSettings(): Promise<void> {
     onToggleAlwaysOnTop: (enabled) => {
       void controller.toggleAlwaysOnTop(enabled);
     },
+    onChangeBubbleSize: (percent) => {
+      void controller.setBubbleSize(percent);
+    },
+    onChangeBubbleOpacity: (percent) => {
+      void controller.setBubbleOpacity(percent);
+    },
+    onSelectMovementMode: (movementMode) => {
+      void controller.selectMovementMode(movementMode);
+    },
+    onChangePetSize: (percent) => {
+      void controller.setPetSize(percent);
+    },
     onToggleAutostart: (enabled) => {
       void controller.toggleAutostart(enabled);
     },

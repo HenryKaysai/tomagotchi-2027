@@ -159,6 +159,42 @@ describe("MischiefScheduler chaos profiles and behaviors", () => {
     expect(reloaded.profile.chaosLevel).toBe("mischievous");
   });
 
+  it("goes through every needy phrase in a shuffled order before repeating, never twice in a row", () => {
+    const scheduler = new MischiefScheduler({
+      chaosLevel: "normal",
+      rng: createDeterministicRng(7),
+      needyInactivityThresholdMs: 10_000,
+    });
+    const shown: string[] = [];
+    for (let i = 0; i < 2000 && shown.length < NEEDY_PHRASES.length * 2; i++) {
+      const event = scheduler.step({
+        deltaMs: 30_000,
+        cursor: null,
+        petPosition: { x: 200, y: 200 },
+        bounds: DEFAULT_USABLE,
+      });
+      if (event?.kind === "needy_bubble" && event.speechText) {
+        shown.push(event.speechText);
+      }
+    }
+    expect(shown).toHaveLength(NEEDY_PHRASES.length * 2);
+    const firstDeck = shown.slice(0, NEEDY_PHRASES.length);
+    expect(new Set(firstDeck).size).toBe(NEEDY_PHRASES.length);
+    // Shuffled, not the list order
+    expect(firstDeck).not.toEqual([...NEEDY_PHRASES]);
+    for (let i = 1; i < shown.length; i++) {
+      expect(shown[i]).not.toBe(shown[i - 1]);
+    }
+  });
+
+  it("keeps needy phrases short so the balloon stays small", () => {
+    expect(NEEDY_PHRASES.length).toBeGreaterThanOrEqual(50);
+    expect(new Set(NEEDY_PHRASES).size).toBe(NEEDY_PHRASES.length);
+    for (const phrase of NEEDY_PHRASES) {
+      expect(phrase.length).toBeLessThanOrEqual(26);
+    }
+  });
+
   it("emits cute needy speech bubble after inactivity without punishment and pauses in Focus Mode", () => {
     const scheduler = new MischiefScheduler({
       chaosLevel: "normal",

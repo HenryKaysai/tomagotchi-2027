@@ -13,11 +13,62 @@ export const SUMMON_MIN_DURATION_MS = 4_500;
 export const NEEDY_BUBBLE_COOLDOWN_MS = 22_000;
 export const NEEDY_BUBBLE_DURATION_MS = 4_200;
 
+/** Short on purpose: the balloon stays small. Shown in a shuffled order, no quick repeats */
 export const NEEDY_PHRASES: readonly string[] = [
   "Ei, faz um carinho? 💙",
   "Tô com saudade...",
   "Olha eu aqui! ✨",
   "Brinca comigo?",
+  "Psiu! Aqui embaixo 👀",
+  "Tem petisco aí? 🍤",
+  "Me dá atenção? 🥺",
+  "Bora dar uma pausa?",
+  "Bebe uma água! 💧",
+  "Já alongou hoje?",
+  "Você tá indo bem! 💪",
+  "Que tela bonita!",
+  "Glub glub 🫧",
+  "Nadei até aqui pra te ver",
+  "Que tédio...",
+  "Faz cosquinha? 🤭",
+  "Oiê! 👋",
+  "Lembra de piscar 👁️",
+  "Respira fundo... 🌊",
+  "Que tal um lanchinho?",
+  "Me nota! ✨",
+  "Cadê você?",
+  "Posso ajudar? 🫶",
+  "Tô de olho no cursor 🖱️",
+  "Hoje tô na fofura 💕",
+  "Achei uma bolha! 🫧",
+  "Tá muito quieto aqui...",
+  "Me leva pra passear?",
+  "Bocejei de tédio 🥱",
+  "Uma pausa faz bem 🌿",
+  "Bora, você consegue!",
+  "Sorria um pouquinho 😊",
+  "Fiz uma bolhinha pra você",
+  "Água fresquinha hoje!",
+  "Aqui é o meu aquário 🏠",
+  "Tô dando voltinhas 🔄",
+  "Carinho é de graça 💙",
+  "Escuta o som do mar 🐚",
+  "Quase dormi aqui 😴",
+  "Você esqueceu de mim?",
+  "Psiu, ainda tô aqui",
+  "Que dia legal! ☀️",
+  "Bora organizar a mesa?",
+  "Hidratação em dia? 💦",
+  "Já salvou o arquivo? 💾",
+  "Ombros relaxados! 🙆",
+  "Mexe esse pescoço 🦒",
+  "Um abraço molhado 🤗",
+  "Te achei! 🔎",
+  "Brilhei hoje? ✨",
+  "Me dá um nome legal? 📝",
+  "Vamos nadar juntos? 🏊",
+  "Tô com fominha 🍤",
+  "Valeu por cuidar de mim 💖",
 ];
 
 export const CHAOS_PROFILES: Readonly<Record<ChaosLevel, ChaosProfile>> = Object.freeze({
@@ -85,7 +136,9 @@ export class MischiefScheduler {
   private nextMischiefInMs: number;
   private inactivityMs = 0;
   private needyCooldownMs = 0;
-  private needyPhraseIndex = 0;
+  /** Shuffled deck of phrase indexes still to be shown; refilled (reshuffled) when empty */
+  private needyPhraseDeck: number[] = [];
+  private lastNeedyPhrase = -1;
   private lastMischiefKind: MischiefEvent["kind"] | null = null;
 
   constructor(options: MischiefSchedulerOptions = {}) {
@@ -196,8 +249,7 @@ export class MischiefScheduler {
 
     if (this.inactivityMs >= profile.needyInactivityThresholdMs && this.needyCooldownMs <= 0) {
       this.needyCooldownMs = NEEDY_BUBBLE_COOLDOWN_MS;
-      const phrase = NEEDY_PHRASES[this.needyPhraseIndex % NEEDY_PHRASES.length] ?? "Oi! 💙";
-      this.needyPhraseIndex += 1;
+      const phrase = this.nextNeedyPhrase();
       this.lastMischiefKind = "needy_bubble";
 
       return {
@@ -381,6 +433,26 @@ export class MischiefScheduler {
       return 0.5;
     }
     return clamp(raw, 0, 0.999999);
+  }
+
+  /** Next phrase from a shuffled deck: every phrase shows once before any repeats */
+  private nextNeedyPhrase(): string {
+    if (this.needyPhraseDeck.length === 0) {
+      const deck = NEEDY_PHRASES.map((_, index) => index);
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(this.randomRange(0, i + 1));
+        const k = Math.min(i, Math.max(0, j));
+        [deck[i], deck[k]] = [deck[k] as number, deck[i] as number];
+      }
+      // Never the same phrase twice in a row across two decks
+      if (deck.length > 1 && deck[deck.length - 1] === this.lastNeedyPhrase) {
+        [deck[0], deck[deck.length - 1]] = [deck[deck.length - 1] as number, deck[0] as number];
+      }
+      this.needyPhraseDeck = deck;
+    }
+    const index = this.needyPhraseDeck.pop() ?? 0;
+    this.lastNeedyPhrase = index;
+    return NEEDY_PHRASES[index] ?? "Oi! 💙";
   }
 
   private randomRange(min: number, max: number): number {

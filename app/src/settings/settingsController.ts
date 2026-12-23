@@ -8,7 +8,19 @@ import {
 import {
   type ChaosLevel,
   createDefaultPetProfile,
+  DEFAULT_BUBBLE_OPACITY_PERCENT,
+  DEFAULT_BUBBLE_SIZE_PERCENT,
   DEFAULT_DISPLAY_TARGET,
+  DEFAULT_PET_SIZE_PERCENT,
+  isMovementMode,
+  MAX_BUBBLE_OPACITY_PERCENT,
+  MAX_BUBBLE_SIZE_PERCENT,
+  MAX_PET_SIZE_PERCENT,
+  MIN_BUBBLE_OPACITY_PERCENT,
+  MIN_BUBBLE_SIZE_PERCENT,
+  MIN_PET_SIZE_PERCENT,
+  type MovementMode,
+  normalizeBubblePercent,
   normalizePetName,
   type PetProfile,
   type PetSpecies,
@@ -230,6 +242,52 @@ export class SettingsPanelController {
     return this.persistProfile({
       ...this.profile,
       alwaysOnTop: Boolean(enabled),
+    });
+  }
+
+  async setBubbleSize(percent: number): Promise<PetProfile> {
+    return this.persistProfile({
+      ...this.profile,
+      bubbleSizePercent: normalizeBubblePercent(
+        percent,
+        MIN_BUBBLE_SIZE_PERCENT,
+        MAX_BUBBLE_SIZE_PERCENT,
+        DEFAULT_BUBBLE_SIZE_PERCENT,
+      ),
+    });
+  }
+
+  async setBubbleOpacity(percent: number): Promise<PetProfile> {
+    return this.persistProfile({
+      ...this.profile,
+      bubbleOpacityPercent: normalizeBubblePercent(
+        percent,
+        MIN_BUBBLE_OPACITY_PERCENT,
+        MAX_BUBBLE_OPACITY_PERCENT,
+        DEFAULT_BUBBLE_OPACITY_PERCENT,
+      ),
+    });
+  }
+
+  async selectMovementMode(movementMode: MovementMode): Promise<PetProfile> {
+    if (!isMovementMode(movementMode)) {
+      return this.profile;
+    }
+    return this.persistProfile({
+      ...this.profile,
+      movementMode,
+    });
+  }
+
+  async setPetSize(percent: number): Promise<PetProfile> {
+    return this.persistProfile({
+      ...this.profile,
+      petSizePercent: normalizeBubblePercent(
+        percent,
+        MIN_PET_SIZE_PERCENT,
+        MAX_PET_SIZE_PERCENT,
+        DEFAULT_PET_SIZE_PERCENT,
+      ),
     });
   }
 

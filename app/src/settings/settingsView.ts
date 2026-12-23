@@ -1,10 +1,21 @@
-import type { PetMotionState } from "../core/motion/index.ts";
+import { MOVEMENT_MODE_PROFILES, type PetMotionState } from "../core/motion/index.ts";
 import { getSpeciesDefinition, resolveColorVariant } from "../core/species/index.ts";
 import {
   type ChaosLevel,
   DEFAULT_ALWAYS_ON_TOP,
+  DEFAULT_BUBBLE_OPACITY_PERCENT,
+  DEFAULT_BUBBLE_SIZE_PERCENT,
   DEFAULT_DISPLAY_TARGET,
+  DEFAULT_MOVEMENT_MODE,
+  DEFAULT_PET_SIZE_PERCENT,
+  MAX_BUBBLE_OPACITY_PERCENT,
+  MAX_BUBBLE_SIZE_PERCENT,
+  MAX_PET_SIZE_PERCENT,
   MAX_TEXT_FIELD_LENGTH,
+  MIN_BUBBLE_OPACITY_PERCENT,
+  MIN_BUBBLE_SIZE_PERCENT,
+  MIN_PET_SIZE_PERCENT,
+  type MovementMode,
   type PetSpecies,
 } from "../core/storage/petProfile.ts";
 import { renderPet } from "../render/petRenderer.ts";
@@ -17,6 +28,10 @@ export interface SettingsViewCallbacks {
   onSelectChaosLevel: (chaosLevel: ChaosLevel) => void;
   onSelectDisplayTarget: (displayTarget: string) => void;
   onToggleAlwaysOnTop: (enabled: boolean) => void;
+  onChangeBubbleSize: (percent: number) => void;
+  onChangeBubbleOpacity: (percent: number) => void;
+  onSelectMovementMode: (movementMode: MovementMode) => void;
+  onChangePetSize: (percent: number) => void;
   onToggleAutostart: (enabled: boolean) => void;
 }
 
@@ -43,6 +58,13 @@ export class SettingsView {
   private readonly autostartSwitchTrack: HTMLSpanElement;
   private readonly autostartSwitchThumb: HTMLSpanElement;
   private readonly autostartErrorBox: HTMLDivElement;
+  private readonly bubbleSizeSlider: HTMLInputElement;
+  private readonly bubbleSizeValue: HTMLSpanElement;
+  private readonly bubbleOpacitySlider: HTMLInputElement;
+  private readonly bubbleOpacityValue: HTMLSpanElement;
+  private readonly movementButtons = new Map<MovementMode, HTMLButtonElement>();
+  private readonly petSizeSlider: HTMLInputElement;
+  private readonly petSizeValue: HTMLSpanElement;
 
   private latestSnapshot: SettingsSnapshot | null = null;
   private nameDebounceTimer: number | null = null;
@@ -131,7 +153,7 @@ export class SettingsView {
     const speciesGrid = document.createElement("div");
     Object.assign(speciesGrid.style, {
       display: "grid",
-      gridTemplateColumns: "repeat(3, 1fr)",
+      gridTemplateColumns: "repeat(2, 1fr)",
       gap: "8px",
     });
 
@@ -139,6 +161,15 @@ export class SettingsView {
       { id: "axolotl", label: "Axolote", tag: "Bocejo e borda" },
       { id: "stingray", label: "Arraia", tag: "Planar e pirueta" },
       { id: "jellyfish", label: "Água-viva", tag: "Brilho e pulso" },
+      { id: "frog", label: "Sapinho", tag: "Pulão e coaxar" },
+      { id: "fish", label: "Peixinho", tag: "Véu e exibição" },
+      { id: "pufferfish", label: "Baiacu", tag: "Inflar e espinhos" },
+      { id: "turtle", label: "Tartaruga", tag: "Casco e calma" },
+      { id: "octopus", label: "Polvinho", tag: "Tentáculos e tinta" },
+      { id: "seahorse", label: "Cavalo-marinho", tag: "Rabinho e dança" },
+      { id: "penguin", label: "Pinguim", tag: "Torpedo e asinhas" },
+      { id: "otter", label: "Lontra", tag: "Boiar e conchinha" },
+      { id: "whale", label: "Baleinha", tag: "Esguicho e calma" },
     ];
 
     for (const item of speciesMeta) {
@@ -191,10 +222,11 @@ export class SettingsView {
     this.colorGrid = document.createElement("div");
     this.colorGrid.setAttribute("role", "radiogroup");
     this.colorGrid.setAttribute("aria-label", "Variações de cor do pet");
+    // 10 colours per pet: two tidy rows of five
     Object.assign(this.colorGrid.style, {
-      display: "flex",
+      display: "grid",
+      gridTemplateColumns: "repeat(5, 28px)",
       alignItems: "center",
-      flexWrap: "wrap",
       gap: "10px",
     });
 
@@ -318,7 +350,104 @@ export class SettingsView {
     displaySection.appendChild(this.displayGrid);
     card.appendChild(displaySection);
 
+    // 4c. Movement mode (most to least intrusive) and pet size
+    const movementSection = this.createSection("Movimento na tela");
+    const movementHint = document.createElement("div");
+    movementHint.textContent = "Do que mais atrapalha ao que menos atrapalha.";
+    Object.assign(movementHint.style, { fontSize: "11px", color: "#94a3b8" });
+    const movementList = document.createElement("div");
+    movementList.setAttribute("role", "radiogroup");
+    movementList.setAttribute("aria-label", "Modo de movimento do pet");
+    Object.assign(movementList.style, {
+      display: "flex",
+      flexDirection: "column",
+      gap: "6px",
+    });
+    MOVEMENT_MODE_PROFILES.forEach((option, index) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.movementMode = option.mode;
+      btn.setAttribute("role", "radio");
+      Object.assign(btn.style, {
+        display: "grid",
+        gridTemplateColumns: "26px 1fr",
+        alignItems: "center",
+        gap: "8px",
+        padding: "8px 10px",
+        borderRadius: "10px",
+        border: "1px solid rgba(148, 163, 184, 0.22)",
+        background: "rgba(15, 23, 42, 0.55)",
+        color: "#f8fafc",
+        cursor: "pointer",
+        textAlign: "left",
+      });
+      // Little "intensity" meter: more dots = gets in the way more
+      const meter = document.createElement("span");
+      meter.textContent = "●".repeat(MOVEMENT_MODE_PROFILES.length - index);
+      meter.setAttribute("aria-hidden", "true");
+      Object.assign(meter.style, {
+        fontSize: "6px",
+        letterSpacing: "1px",
+        color: "#f472b6",
+        lineHeight: "1",
+        wordBreak: "break-all",
+      });
+      const textWrap = document.createElement("span");
+      Object.assign(textWrap.style, { display: "flex", flexDirection: "column", gap: "1px" });
+      const labelEl = document.createElement("span");
+      labelEl.textContent = option.labelPtBr;
+      Object.assign(labelEl.style, { fontWeight: "600", fontSize: "13px" });
+      const descEl = document.createElement("span");
+      descEl.textContent = option.descriptionPtBr;
+      Object.assign(descEl.style, { fontSize: "11px", color: "#94a3b8" });
+      textWrap.append(labelEl, descEl);
+      btn.append(meter, textWrap);
+      btn.addEventListener("click", () => {
+        this.callbacks.onSelectMovementMode(option.mode);
+      });
+      this.movementButtons.set(option.mode, btn);
+      movementList.appendChild(btn);
+    });
+    const petSizeRow = this.createSliderRow(
+      "Tamanho",
+      MIN_PET_SIZE_PERCENT,
+      MAX_PET_SIZE_PERCENT,
+      (percent) => this.callbacks.onChangePetSize(percent),
+      "Tamanho do pet",
+      10,
+    );
+    this.petSizeSlider = petSizeRow.slider;
+    this.petSizeValue = petSizeRow.value;
+    movementSection.append(movementHint, movementList);
+    card.appendChild(movementSection);
+    const petSizeSection = this.createSection("Tamanho do pet");
+    petSizeSection.appendChild(petSizeRow.row);
+    card.appendChild(petSizeSection);
+
     // 5. System switches (Always on top + Autostart)
+    // Bubbles section
+    const bubbleSection = this.createSection("Bolhas na tela");
+    const sizeRow = this.createSliderRow(
+      "Tamanho",
+      MIN_BUBBLE_SIZE_PERCENT,
+      MAX_BUBBLE_SIZE_PERCENT,
+      (percent) => this.callbacks.onChangeBubbleSize(percent),
+      "Tamanho das bolhas",
+    );
+    this.bubbleSizeSlider = sizeRow.slider;
+    this.bubbleSizeValue = sizeRow.value;
+    const opacityRow = this.createSliderRow(
+      "Opacidade",
+      MIN_BUBBLE_OPACITY_PERCENT,
+      MAX_BUBBLE_OPACITY_PERCENT,
+      (percent) => this.callbacks.onChangeBubbleOpacity(percent),
+      "Opacidade das bolhas",
+    );
+    this.bubbleOpacitySlider = opacityRow.slider;
+    this.bubbleOpacityValue = opacityRow.value;
+    bubbleSection.append(sizeRow.row, opacityRow.row);
+    card.appendChild(bubbleSection);
+
     const systemSection = this.createSection("Sistema");
 
     const alwaysOnTopRow = document.createElement("label");
@@ -484,6 +613,45 @@ export class SettingsView {
     this.startPreviewLoop();
   }
 
+  private createSliderRow(
+    labelText: string,
+    min: number,
+    max: number,
+    onCommit: (percent: number) => void,
+    ariaLabel: string,
+    step = 5,
+  ): { row: HTMLLabelElement; slider: HTMLInputElement; value: HTMLSpanElement } {
+    const row = document.createElement("label");
+    Object.assign(row.style, {
+      display: "grid",
+      gridTemplateColumns: "72px 1fr 44px",
+      alignItems: "center",
+      gap: "10px",
+      fontSize: "13px",
+      color: "#e2e8f0",
+    });
+    const label = document.createElement("span");
+    label.textContent = labelText;
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = String(min);
+    slider.max = String(max);
+    slider.step = String(step);
+    slider.setAttribute("aria-label", ariaLabel);
+    Object.assign(slider.style, { width: "100%", accentColor: "#ec4899", cursor: "pointer" });
+    const value = document.createElement("span");
+    Object.assign(value.style, { textAlign: "right", color: "#94a3b8", fontSize: "12px" });
+    // Live label while dragging, persist only when released
+    slider.addEventListener("input", () => {
+      value.textContent = `${slider.value}%`;
+    });
+    slider.addEventListener("change", () => {
+      onCommit(Number(slider.value));
+    });
+    row.append(label, slider, value);
+    return { row, slider, value };
+  }
+
   private createSection(titleText: string, htmlFor?: string): HTMLDivElement {
     const section = document.createElement("div");
     Object.assign(section.style, {
@@ -637,6 +805,32 @@ export class SettingsView {
         this.callbacks.onSelectDisplayTarget(option.id);
       });
       this.displayGrid.appendChild(btn);
+    }
+
+    // Bubble sliders (skip while the user is dragging one)
+    const bubbleSize = profile.bubbleSizePercent ?? DEFAULT_BUBBLE_SIZE_PERCENT;
+    const bubbleOpacity = profile.bubbleOpacityPercent ?? DEFAULT_BUBBLE_OPACITY_PERCENT;
+    if (document.activeElement !== this.bubbleSizeSlider) {
+      this.bubbleSizeSlider.value = String(bubbleSize);
+      this.bubbleSizeValue.textContent = `${bubbleSize}%`;
+    }
+    if (document.activeElement !== this.bubbleOpacitySlider) {
+      this.bubbleOpacitySlider.value = String(bubbleOpacity);
+      this.bubbleOpacityValue.textContent = `${bubbleOpacity}%`;
+    }
+
+    // Movement mode buttons and pet size slider
+    const activeMode = profile.movementMode ?? DEFAULT_MOVEMENT_MODE;
+    for (const [mode, button] of this.movementButtons) {
+      const selected = mode === activeMode;
+      button.setAttribute("aria-checked", selected ? "true" : "false");
+      button.style.borderColor = selected ? "#f472b6" : "rgba(148, 163, 184, 0.22)";
+      button.style.background = selected ? "rgba(244, 114, 182, 0.18)" : "rgba(15, 23, 42, 0.55)";
+    }
+    const petSize = profile.petSizePercent ?? DEFAULT_PET_SIZE_PERCENT;
+    if (document.activeElement !== this.petSizeSlider) {
+      this.petSizeSlider.value = String(petSize);
+      this.petSizeValue.textContent = `${petSize}%`;
     }
 
     // Always on top switch

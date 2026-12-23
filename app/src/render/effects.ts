@@ -1,3 +1,4 @@
+import { type SwimWakeParticle, swimWakeAlpha } from "../core/effects/index.ts";
 import type {
   BubbleParticle,
   BubbleSplashParticle,
@@ -100,6 +101,8 @@ export function renderNeedySpeechBubble(
   bubble: NeedyBubbleState | null,
   viewport: ViewportSize,
   visibilityAlpha = 1,
+  /** Pet size multiplier, so the balloon clears bigger or smaller pets */
+  petScale = 1,
 ): void {
   if (!bubble) {
     return;
@@ -112,18 +115,20 @@ export function renderNeedySpeechBubble(
 
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.font = '600 13px "Segoe UI", system-ui, -apple-system, sans-serif';
+  // Compact balloon: small type and tight padding so it never covers much of the screen
+  ctx.font = '600 11px "Segoe UI", system-ui, -apple-system, sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const horizontalPadding = 14;
+  const horizontalPadding = 9;
   const textWidth = ctx.measureText(bubble.text).width;
-  const boxWidth = Math.max(88, Math.ceil(textWidth + horizontalPadding * 2));
-  const boxHeight = 32;
-  const margin = 12;
+  const boxWidth = Math.max(52, Math.ceil(textWidth + horizontalPadding * 2));
+  const boxHeight = 23;
+  const margin = 10;
 
-  const floatOffset = Math.sin(bubble.elapsedMs * 0.006) * 2.5;
-  const placeBelow = anchor.y < 88;
+  const floatOffset = Math.sin(bubble.elapsedMs * 0.006) * 2;
+  const clearance = 46 * petScale;
+  const placeBelow = anchor.y < clearance + 28;
   const rawCenterX = anchor.x;
   const clampedCenterX = clamp(
     rawCenterX,
@@ -132,35 +137,37 @@ export function renderNeedySpeechBubble(
   );
 
   const boxX = clampedCenterX - boxWidth / 2;
-  const boxY = placeBelow ? anchor.y + 52 + floatOffset : anchor.y - 54 - boxHeight + floatOffset;
-  const tailTipX = clamp(anchor.x, boxX + 14, boxX + boxWidth - 14);
+  const boxY = placeBelow
+    ? anchor.y + clearance + floatOffset
+    : anchor.y - clearance - 2 - boxHeight + floatOffset;
+  const tailTipX = clamp(anchor.x, boxX + 10, boxX + boxWidth - 10);
 
   // Drop shadow
-  ctx.shadowColor = "rgba(15, 23, 42, 0.18)";
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 3;
+  ctx.shadowColor = "rgba(15, 23, 42, 0.16)";
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 2;
 
   // Rounded speech bubble pill
   ctx.beginPath();
-  ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 14);
+  ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 11);
   ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
   ctx.fill();
 
   ctx.shadowColor = "transparent";
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.2;
   ctx.strokeStyle = "#f472b6";
   ctx.stroke();
 
   // Pointer triangle toward the pet
   ctx.beginPath();
   if (placeBelow) {
-    ctx.moveTo(tailTipX - 6, boxY + 1);
-    ctx.lineTo(tailTipX, boxY - 7);
-    ctx.lineTo(tailTipX + 6, boxY + 1);
+    ctx.moveTo(tailTipX - 4.5, boxY + 1);
+    ctx.lineTo(tailTipX, boxY - 5);
+    ctx.lineTo(tailTipX + 4.5, boxY + 1);
   } else {
-    ctx.moveTo(tailTipX - 6, boxY + boxHeight - 1);
-    ctx.lineTo(tailTipX, boxY + boxHeight + 7);
-    ctx.lineTo(tailTipX + 6, boxY + boxHeight - 1);
+    ctx.moveTo(tailTipX - 4.5, boxY + boxHeight - 1);
+    ctx.lineTo(tailTipX, boxY + boxHeight + 5);
+    ctx.lineTo(tailTipX + 4.5, boxY + boxHeight - 1);
   }
   ctx.closePath();
   ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
@@ -170,5 +177,64 @@ export function renderNeedySpeechBubble(
   // Text
   ctx.fillStyle = "#1e1b2e";
   ctx.fillText(bubble.text, clampedCenterX, boxY + boxHeight / 2 + 0.5);
+  ctx.restore();
+}
+
+/**
+ * Very subtle water wake drawn under the pet: soft-edged wave rings spreading from the path
+ * behind the tail, a faint patch of stirred water right behind it and, rarely, a micro-bubble.
+ * Rings are radial gradients (a light crest with a hint of shadow just outside it), so they
+ * read as water rather than as drawn lines, on dark and light wallpapers alike.
+ */
+export function renderSwimWake(
+  ctx: CanvasRenderingContext2D,
+  particles: readonly SwimWakeParticle[],
+  visibilityAlpha = 1,
+): void {
+  const baseAlpha = clamp(visibilityAlpha, 0, 1);
+  if (baseAlpha <= 0 || particles.length === 0) {
+    return;
+  }
+
+  ctx.save();
+  for (const p of particles) {
+    const alpha = swimWakeAlpha(p) * baseAlpha;
+    if (alpha <= 0.004 || p.radius <= 0.3) {
+      continue;
+    }
+    ctx.globalAlpha = 1;
+    if (p.kind === "ring") {
+      // Crest of a small wave: transparent inside, a soft light band, a faint shadow outside
+      const outer = p.radius * 1.4;
+      const grad = ctx.createRadialGradient(p.x, p.y, p.radius * 0.15, p.x, p.y, outer);
+      grad.addColorStop(0, "rgba(224, 242, 254, 0)");
+      grad.addColorStop(0.3, `rgba(224, 242, 254, ${alpha * 0.45})`);
+      grad.addColorStop(0.6, `rgba(240, 249, 255, ${alpha})`);
+      grad.addColorStop(0.85, `rgba(15, 23, 42, ${alpha * 0.14})`);
+      grad.addColorStop(1, "rgba(15, 23, 42, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, outer, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === "glow") {
+      // Stirred water: a diffuse light patch
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius);
+      grad.addColorStop(0, `rgba(224, 242, 254, ${alpha})`);
+      grad.addColorStop(1, "rgba(224, 242, 254, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(224, 242, 254, 0.35)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 1)";
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { SwimWakeSystem } from "./core/effects/index.ts";
 import {
   type InteractionParticle,
   PetInteractionController,
@@ -19,6 +20,7 @@ import {
   type ActiveWindowRect,
   DEFAULT_PET_SIZE,
   type MotionPoint,
+  movementModeAllowsMischief,
   PetMotionEngine,
   WindowPerchPlanner,
 } from "./core/motion/index.ts";
@@ -41,6 +43,10 @@ import {
   UpdateLoopCoordinator,
 } from "./core/state/index.ts";
 import {
+  DEFAULT_BUBBLE_OPACITY_PERCENT,
+  DEFAULT_BUBBLE_SIZE_PERCENT,
+  DEFAULT_MOVEMENT_MODE,
+  DEFAULT_PET_SIZE_PERCENT,
   LocalStorageProfileTransport,
   type PetProfile,
   type PetSpecies,
@@ -50,6 +56,7 @@ import {
 import { TreatManager } from "./core/treats/index.ts";
 import {
   ChaosQuickMenu,
+  getLastPetTailPoint,
   PetCanvasLoop,
   type PetRenderExpression,
   renderBubbleSplashParticles,
@@ -57,6 +64,7 @@ import {
   renderInteractionParticles,
   renderNeedySpeechBubble,
   renderPet,
+  renderSwimWake,
   renderTreats,
   resizeHiDpiCanvas,
 } from "./render/index.ts";
@@ -149,9 +157,16 @@ async function bootstrap(): Promise<OverlayApp | null> {
   }
 
   let viewport = resizeHiDpiCanvas(canvas);
+  // Pet size preference: scales the drawing, the hitbox and the distance kept from borders
+  let petScale = (profile.petSizePercent ?? DEFAULT_PET_SIZE_PERCENT) / 100;
+  const scaledPetSize = (scale: number) => ({
+    width: Math.round(DEFAULT_PET_SIZE.width * scale),
+    height: Math.round(DEFAULT_PET_SIZE.height * scale),
+  });
   const motionEngine = new PetMotionEngine({
     bounds: viewport,
-    petSize: DEFAULT_PET_SIZE,
+    petSize: scaledPetSize(petScale),
+    movementMode: profile.movementMode ?? DEFAULT_MOVEMENT_MODE,
   });
   const speciesCatalog = new SpeciesCatalog({
     initialSpecies: profile.species,
@@ -165,8 +180,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
     species: speciesCatalog.getActiveSpecies(),
     colorVariant: speciesCatalog.getActiveColorVariant(),
   };
-  const windowPerchPlanner = new WindowPerchPlanner({
-    petSize: DEFAULT_PET_SIZE,
+  let windowPerchPlanner = new WindowPerchPlanner({
+    petSize: scaledPetSize(petScale),
   });
   const mischiefScheduler = new MischiefScheduler({
     chaosLevel: appState.getChaosLevel(),
@@ -186,6 +201,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
   let perchQueryPending = false;
   let perchRequestSeq = 0;
   const bubbleSystem = new BubbleSystem();
+  // Very subtle water wake (spreading wave rings) behind the pet while it swims
+  const swimWake = new SwimWakeSystem();
   let interactionParticles: InteractionParticle[] = [];
   let needyBubble: NeedyBubbleState | null = null;
   let activeExpression: PetRenderExpression = "neutral";
@@ -198,6 +215,17 @@ async function bootstrap(): Promise<OverlayApp | null> {
     trayBridge,
   });
   profile = chaosSync.getProfile();
+
+  // User bubble preferences: size scales new bubbles, opacity fades every bubble
+  let bubbleOpacity = DEFAULT_BUBBLE_OPACITY_PERCENT / 100;
+  const applyBubblePreferences = (source: PetProfile): void => {
+    bubbleSystem.setRadiusScale((source.bubbleSizePercent ?? DEFAULT_BUBBLE_SIZE_PERCENT) / 100);
+    bubbleOpacity = (source.bubbleOpacityPercent ?? DEFAULT_BUBBLE_OPACITY_PERCENT) / 100;
+    if (bubbleOpacity <= 0) {
+      bubbleSystem.clear();
+    }
+  };
+  applyBubblePreferences(profile);
   let quickMenuOpen = false;
   let interactiveLocked = false;
 
@@ -207,7 +235,30 @@ async function bootstrap(): Promise<OverlayApp | null> {
     windowPerchPlanner.cancel();
   };
 
+  // Movement mode and pet size from the settings; both apply at once, without a restart
+  const applyMovementPreferences = (source: PetProfile): void => {
+    const mode = source.movementMode ?? DEFAULT_MOVEMENT_MODE;
+    if (mode !== motionEngine.getMovementMode()) {
+      if (!movementModeAllowsMischief(mode, "window_perch")) {
+        cancelWindowPerch();
+      }
+      motionEngine.setMovementMode(mode);
+    }
+    const nextScale = (source.petSizePercent ?? DEFAULT_PET_SIZE_PERCENT) / 100;
+    if (nextScale !== petScale) {
+      petScale = nextScale;
+      cancelWindowPerch();
+      motionEngine.setPetSize(scaledPetSize(petScale));
+      windowPerchPlanner = new WindowPerchPlanner({ petSize: scaledPetSize(petScale) });
+      void syncHitboxes(motionEngine.getHitbox(), true);
+    }
+  };
+
   const applyMischiefEvent = (event: MischiefEvent): void => {
+    // Calmer movement modes skip the mischief that would drag the pet across the screen
+    if (!movementModeAllowsMischief(motionEngine.getMovementMode(), event.kind)) {
+      return;
+    }
     if (event.kind === "window_perch") {
       const seq = ++perchRequestSeq;
       activeWindowPollAccumMs = 0;
@@ -243,7 +294,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
       });
     }
 
-    if (event.emitBubblesCount > 0) {
+    // Fully transparent bubbles would be invisible but still clickable: skip them
+    if (event.emitBubblesCount > 0 && bubbleOpacity > 0) {
       const currentPet = motionEngine.getState();
       bubbleSystem.spawn({ x: currentPet.x, y: currentPet.y }, event.emitBubblesCount);
       void syncHitboxes(motionEngine.getHitbox(), true);
@@ -512,10 +564,27 @@ async function bootstrap(): Promise<OverlayApp | null> {
       const activeSpecies = speciesCatalog.getActiveSpecies();
       const exclusiveParams = speciesCatalog.getExclusiveRenderParams();
 
+      // The wake starts at the tail tip of the pet drawn last frame (one frame behind is
+      // invisible at these speeds, and lets the wake be drawn under the pet)
+      const lastTail = getLastPetTailPoint();
+      swimWake.step({
+        deltaMs,
+        x: motionState.x,
+        y: motionState.y,
+        vx: motionState.vx,
+        vy: motionState.vy,
+        scale: petScale,
+        emitting: !isDragging && !isEating && !isPerching,
+        tailX: lastTail?.x,
+        tailY: lastTail?.y,
+      });
+
       clearScene();
       renderTreats(ctx, treatManager.getTreats(), visibilityAlpha, elapsedSeconds);
+      renderSwimWake(ctx, swimWake.getParticles(), visibilityAlpha);
       renderPet(ctx, activeSpecies, motionState, {
         colorVariant: speciesCatalog.getActiveColorVariant(),
+        scale: petScale,
         visibilityAlpha,
         timeSeconds: elapsedSeconds,
         expression: effectiveExpression,
@@ -529,12 +598,19 @@ async function bootstrap(): Promise<OverlayApp | null> {
         glideIntensity: exclusiveParams.glideIntensity,
         bioluminescenceIntensity: exclusiveParams.bioluminescenceIntensity,
         shockIntensity: exclusiveParams.shockIntensity,
+        hopIntensity: exclusiveParams.hopIntensity,
+        croakIntensity: exclusiveParams.croakIntensity,
+        specialIntensity: exclusiveParams.specialIntensity,
         tentacles: activeSpecies === "jellyfish" ? tentacleChain.getStrands() : undefined,
       });
-      renderBubbles(ctx, bubbleSystem.getBubbles(), visibilityAlpha);
-      renderBubbleSplashParticles(ctx, bubbleSystem.getSplashParticles(), visibilityAlpha);
+      renderBubbles(ctx, bubbleSystem.getBubbles(), visibilityAlpha * bubbleOpacity);
+      renderBubbleSplashParticles(
+        ctx,
+        bubbleSystem.getSplashParticles(),
+        visibilityAlpha * bubbleOpacity,
+      );
       renderInteractionParticles(ctx, interactionParticles, visibilityAlpha);
-      renderNeedySpeechBubble(ctx, motionState, needyBubble, viewport, visibilityAlpha);
+      renderNeedySpeechBubble(ctx, motionState, needyBubble, viewport, visibilityAlpha, petScale);
     },
     onFocusModeIdle: () => {
       cancelWindowPerch();
@@ -544,6 +620,7 @@ async function bootstrap(): Promise<OverlayApp | null> {
       interactionController.reset();
       treatManager.clear();
       bubbleSystem.clear();
+      swimWake.clear();
       interactionParticles = [];
       quickMenu.close();
       syncInteractiveLock();
@@ -826,6 +903,8 @@ async function bootstrap(): Promise<OverlayApp | null> {
     };
     chaosSync.markExternalProfile(profile);
     appState.setChaosLevel(profile.chaosLevel);
+    applyBubblePreferences(profile);
+    applyMovementPreferences(profile);
 
     if (displayChanged) {
       void overlayBridge.syncBounds().then(() => {

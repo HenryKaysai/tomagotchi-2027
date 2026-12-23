@@ -22,7 +22,18 @@ export interface SpeciesColorVariant {
 }
 
 export type SpeciesExclusiveBehaviorId =
-  "yawn_and_edge_cling" | "broad_glide_pirouette" | "bioluminescent_pulse";
+  | "yawn_and_edge_cling"
+  | "broad_glide_pirouette"
+  | "bioluminescent_pulse"
+  | "hop_and_croak"
+  | "fin_flare"
+  | "puff_up"
+  | "shell_hide"
+  | "ink_puff"
+  | "tail_curl"
+  | "flipper_flap"
+  | "float_back"
+  | "spout";
 
 export interface SpeciesDefinition {
   id: PetSpecies;
@@ -48,7 +59,17 @@ export type ActiveExclusiveBehaviorKind =
   | "rapid_spin"
   | "bell_pulse"
   | "bioluminescent_pulse"
-  | "mini_shock";
+  | "mini_shock"
+  | "big_hop"
+  | "croak"
+  | "fin_flare"
+  | "puff_up"
+  | "shell_hide"
+  | "ink_puff"
+  | "tail_curl"
+  | "flipper_flap"
+  | "float_back"
+  | "spout";
 
 export interface ActiveExclusiveBehavior {
   kind: ActiveExclusiveBehaviorKind;
@@ -67,6 +88,10 @@ export interface ExclusiveRenderParams {
   glideIntensity: number;
   bioluminescenceIntensity: number;
   shockIntensity: number;
+  hopIntensity: number;
+  croakIntensity: number;
+  /** Strength (0..1) of the exclusive move of the newer species (puff up, spout, ink...) */
+  specialIntensity: number;
 }
 
 export interface ActivePetSlot {

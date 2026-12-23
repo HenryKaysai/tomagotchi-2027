@@ -17,13 +17,26 @@ import {
 } from "../index.ts";
 
 describe("SpeciesCatalog definitions and palettes", () => {
-  it("defines all three required aquatic species with at least 3 color variants each", () => {
+  it("defines all twelve species with 10 color variants each", () => {
     const definitions = listSpeciesDefinitions();
     expect(definitions).toBe(ORDERED_SPECIES);
-    expect(definitions.map((item) => item.id)).toEqual(["axolotl", "stingray", "jellyfish"]);
+    expect(definitions.map((item) => item.id)).toEqual([
+      "axolotl",
+      "stingray",
+      "jellyfish",
+      "frog",
+      "fish",
+      "pufferfish",
+      "turtle",
+      "octopus",
+      "seahorse",
+      "penguin",
+      "otter",
+      "whale",
+    ]);
 
     for (const def of definitions) {
-      expect(def.colorVariants.length).toBeGreaterThanOrEqual(3);
+      expect(def.colorVariants.length).toBe(10);
       expect(hasColorVariant(def.id, def.defaultColorVariant)).toBe(true);
       expect(def.displayNamePtBr.trim().length).toBeGreaterThan(0);
       expect(def.exclusiveBehaviorLabelPtBr.trim().length).toBeGreaterThan(0);
@@ -36,7 +49,13 @@ describe("SpeciesCatalog definitions and palettes", () => {
       }
     }
 
-    expect(SPECIES_DEFINITIONS.axolotl.colorVariants.length).toBe(4);
+    expect(SPECIES_DEFINITIONS.axolotl.colorVariants.length).toBe(10);
+    for (const def of definitions) {
+      const ids = def.colorVariants.map((variant) => variant.id);
+      const labels = def.colorVariants.map((variant) => variant.labelPtBr);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(new Set(labels).size).toBe(labels.length);
+    }
     expect(getSpeciesDefaultName("axolotl")).toBe("Axolote");
     expect(getSpeciesDefaultName("stingray")).toBe("Arraia");
     expect(getSpeciesDefaultName("jellyfish")).toBe("Água-viva");
@@ -47,6 +66,9 @@ describe("SpeciesCatalog definitions and palettes", () => {
     expect(isValidSpecies("stingray")).toBe(true);
     expect(isValidSpecies("jellyfish")).toBe(true);
     expect(isValidSpecies("shark")).toBe(false);
+    expect(isValidSpecies("whale")).toBe(true);
+    expect(isValidSpecies("toString")).toBe(false);
+    expect(isValidSpecies(42)).toBe(false);
 
     expect(getSpeciesDefinition("unknown").id).toBe("axolotl");
 
@@ -190,6 +212,29 @@ describe("SpeciesCatalog exclusive species behaviors (RF-011)", () => {
     expect(catalog.getExclusiveRenderParams().shockIntensity).toBeGreaterThan(0.8);
   });
 
+  it("names the frog Perereco and triggers croak on pet/autonomous and a big hop on poke", () => {
+    expect(SPECIES_DEFINITIONS.frog.displayNamePtBr).toBe("Sapinho");
+    expect(getSpeciesDefaultName("frog")).toBe("Perereco");
+    expect(isValidSpecies("frog")).toBe(true);
+
+    const catalog = new SpeciesCatalog({ initialSpecies: "frog", rng: () => 0.5 });
+    expect(catalog.getActiveColorVariant()).toBe("leaf");
+
+    const croak = catalog.triggerExclusiveBehavior("pet");
+    expect(croak.kind).toBe("croak");
+    catalog.step(croak.durationMs * 0.5);
+    expect(catalog.getExclusiveRenderParams().croakIntensity).toBeGreaterThan(0.8);
+    expect(catalog.getExclusiveRenderParams().hopIntensity).toBe(0);
+
+    expect(catalog.triggerExclusiveBehavior("autonomous").kind).toBe("croak");
+
+    const hop = catalog.triggerExclusiveBehavior("poke");
+    expect(hop.kind).toBe("big_hop");
+    catalog.step(hop.durationMs * 0.5);
+    expect(catalog.getExclusiveRenderParams().hopIntensity).toBeGreaterThan(0.8);
+    expect(catalog.getExclusiveRenderParams().croakIntensity).toBe(0);
+  });
+
   it("ignores non-positive deltaMs cleanly during step", () => {
     const catalog = new SpeciesCatalog({ initialSpecies: "stingray" });
     catalog.triggerExclusiveBehavior("pet");
@@ -234,6 +279,39 @@ describe("TentacleChainSimulation physics", () => {
             expect(dist).toBeLessThan(DEFAULT_TENTACLE_SEGMENT_LENGTH * 3);
           }
         }
+      }
+    }
+  });
+});
+
+describe("Newer species (fish, pufferfish, turtle, octopus, seahorse, penguin, otter, whale)", () => {
+  const NEWER = [
+    ["fish", "Beto", "fin_flare"],
+    ["pufferfish", "Bolota", "puff_up"],
+    ["turtle", "Tuca", "shell_hide"],
+    ["octopus", "Polvilho", "ink_puff"],
+    ["seahorse", "Pipoca", "tail_curl"],
+    ["penguin", "Picolé", "flipper_flap"],
+    ["otter", "Tita", "float_back"],
+    ["whale", "Jubinha", "spout"],
+  ] as const;
+
+  it("have a default name and run their exclusive move on any trigger", () => {
+    for (const [species, name, kind] of NEWER) {
+      expect(getSpeciesDefaultName(species)).toBe(name);
+      const catalog = new SpeciesCatalog({ initialSpecies: species, rng: () => 0.5 });
+      expect(catalog.getActiveColorVariant()).toBe(
+        SPECIES_DEFINITIONS[species].defaultColorVariant,
+      );
+      for (const trigger of ["pet", "poke", "autonomous"] as const) {
+        const move = catalog.triggerExclusiveBehavior(trigger);
+        expect(move.kind).toBe(kind);
+        catalog.step(move.durationMs * 0.5);
+        const params = catalog.getExclusiveRenderParams();
+        expect(params.specialIntensity).toBeGreaterThan(0.8);
+        expect(params.hopIntensity).toBe(0);
+        catalog.step(move.durationMs);
+        expect(catalog.getExclusiveRenderParams().specialIntensity).toBe(0);
       }
     }
   });

@@ -18,5 +18,8 @@ export interface PetRenderOptions {
   glideIntensity?: number | undefined;
   bioluminescenceIntensity?: number | undefined;
   shockIntensity?: number | undefined;
+  hopIntensity?: number | undefined;
+  croakIntensity?: number | undefined;
+  specialIntensity?: number | undefined;
   tentacles?: readonly TentacleStrand[] | undefined;
 }

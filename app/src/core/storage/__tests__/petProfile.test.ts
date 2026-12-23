@@ -24,9 +24,68 @@ describe("petProfile validation and serialization", () => {
       autostart: false,
       displayTarget: "all",
       alwaysOnTop: true,
+      bubbleSizePercent: 35,
+      bubbleOpacityPercent: 20,
+      movementMode: "explorer",
+      petSizePercent: 100,
       version: CURRENT_PROFILE_VERSION,
     });
     expect(profile).not.toBe(DEFAULT_PET_PROFILE);
+  });
+
+  it("starts bubbles small and faint, keeps valid values and clamps invalid ones", () => {
+    const base = {
+      species: "axolotl",
+      colorVariant: "pink",
+      name: "Axolote",
+      chaosLevel: "normal",
+      autostart: false,
+      version: 1,
+    };
+
+    const missing = validatePetProfile(base);
+    expect(missing.recovered).toBe(false);
+    expect(missing.profile.bubbleSizePercent).toBe(35);
+    expect(missing.profile.bubbleOpacityPercent).toBe(20);
+
+    const custom = validatePetProfile({ ...base, bubbleSizePercent: 80, bubbleOpacityPercent: 0 });
+    expect(custom.recovered).toBe(false);
+    expect(custom.profile.bubbleSizePercent).toBe(80);
+    expect(custom.profile.bubbleOpacityPercent).toBe(0);
+
+    const invalid = validatePetProfile({
+      ...base,
+      bubbleSizePercent: 500,
+      bubbleOpacityPercent: "muito",
+    });
+    expect(invalid.recovered).toBe(true);
+    expect(invalid.profile.bubbleSizePercent).toBe(100);
+    expect(invalid.profile.bubbleOpacityPercent).toBe(20);
+  });
+
+  it("defaults movement mode and pet size, and recovers invalid values", () => {
+    const base = {
+      species: "frog",
+      colorVariant: "leaf",
+      name: "Perereco",
+      chaosLevel: "normal",
+      autostart: false,
+      version: 1,
+    };
+    const missing = validatePetProfile(base);
+    expect(missing.recovered).toBe(false);
+    expect(missing.profile.movementMode).toBe("explorer");
+    expect(missing.profile.petSizePercent).toBe(100);
+
+    const custom = validatePetProfile({ ...base, movementMode: "corner", petSizePercent: 150 });
+    expect(custom.recovered).toBe(false);
+    expect(custom.profile.movementMode).toBe("corner");
+    expect(custom.profile.petSizePercent).toBe(150);
+
+    const invalid = validatePetProfile({ ...base, movementMode: "teleport", petSizePercent: 10 });
+    expect(invalid.recovered).toBe(true);
+    expect(invalid.profile.movementMode).toBe("explorer");
+    expect(invalid.profile.petSizePercent).toBe(50);
   });
 
   it("serializes and parses a valid modified profile without marking recovered", () => {
@@ -38,6 +97,10 @@ describe("petProfile validation and serialization", () => {
       autostart: true,
       displayTarget: "all",
       alwaysOnTop: true,
+      bubbleSizePercent: 35,
+      bubbleOpacityPercent: 20,
+      movementMode: "explorer",
+      petSizePercent: 100,
       version: 1,
     };
 
@@ -87,6 +150,10 @@ describe("petProfile validation and serialization", () => {
       autostart: false,
       displayTarget: "all",
       alwaysOnTop: true,
+      bubbleSizePercent: 35,
+      bubbleOpacityPercent: 20,
+      movementMode: "explorer",
+      petSizePercent: 100,
       version: CURRENT_PROFILE_VERSION,
     });
   });
@@ -126,6 +193,19 @@ describe("petProfile validation and serialization", () => {
     expect(jellyfish.recovered).toBe(true);
     expect(jellyfish.profile.name).toBe("Água-viva");
     expect(jellyfish.profile.colorVariant).toBe("bioluminescent");
+
+    const frog = validatePetProfile({
+      species: "frog",
+      colorVariant: "",
+      name: "",
+      chaosLevel: "normal",
+      autostart: false,
+      version: 1,
+    });
+    expect(frog.recovered).toBe(true);
+    expect(frog.profile.species).toBe("frog");
+    expect(frog.profile.name).toBe("Perereco");
+    expect(frog.profile.colorVariant).toBe("leaf");
   });
 });
 
@@ -155,6 +235,10 @@ describe("ProfileRepository", () => {
       autostart: true,
       displayTarget: "all",
       alwaysOnTop: true,
+      bubbleSizePercent: 35,
+      bubbleOpacityPercent: 20,
+      movementMode: "explorer",
+      petSizePercent: 100,
       version: 1,
     });
 

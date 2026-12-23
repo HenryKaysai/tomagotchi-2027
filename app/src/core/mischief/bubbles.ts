@@ -227,6 +227,7 @@ export class BubbleSystem {
   private readonly maxLifetimeMs: number;
   private readonly topFadeDistancePx: number;
   private readonly hitTolerancePx: number;
+  private radiusScale = 1;
   private readonly rng: () => number;
   private readonly createBubbleId: () => number;
   private readonly createSplashId: () => number;
@@ -287,12 +288,21 @@ export class BubbleSystem {
       });
   }
 
+  /** Scales the radius of bubbles spawned from now on (user "bubble size" preference) */
+  setRadiusScale(scale: number): void {
+    this.radiusScale = Number.isFinite(scale) ? clamp(scale, 0.1, 2) : 1;
+  }
+
+  getRadiusScale(): number {
+    return this.radiusScale;
+  }
+
   spawn(origin: MotionPoint, count: number): Bubble[] {
     const spawned = spawnBubbles(origin, count, {
       rng: this.rng,
       createId: this.createBubbleId,
-      minRadiusPx: this.minRadiusPx,
-      maxRadiusPx: this.maxRadiusPx,
+      minRadiusPx: this.minRadiusPx * this.radiusScale,
+      maxRadiusPx: this.maxRadiusPx * this.radiusScale,
       minSpeedPxPerSec: this.minSpeedPxPerSec,
       maxSpeedPxPerSec: this.maxSpeedPxPerSec,
       minLifetimeMs: this.maxLifetimeMs,

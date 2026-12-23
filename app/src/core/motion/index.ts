@@ -1,4 +1,11 @@
 export {
+  getMovementModeProfile,
+  MOVEMENT_MODE_PROFILES,
+  type MovementModeProfile,
+  type MovementRegion,
+  movementModeAllowsMischief,
+} from "./movementMode.ts";
+export {
   type ActiveWindowRect,
   type BeginPerchOptions,
   isValidWindowRect,

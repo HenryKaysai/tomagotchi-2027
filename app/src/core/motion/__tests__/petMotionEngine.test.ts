@@ -246,3 +246,29 @@ describe("PetMotionEngine autonomous state transitions and smoothing", () => {
     expect(Math.hypot(arrived.x - destination.x, arrived.y - destination.y)).toBeLessThan(40);
   });
 });
+
+describe("PetMotionEngine heading pitch", () => {
+  it("points the model along its path: down when diving, up when climbing, level when resting", () => {
+    const engine = new PetMotionEngine({
+      bounds: { width: 1600, height: 1000 },
+      initialPosition: { x: 400, y: 200 },
+      rng: createDeterministicRng(),
+    });
+    // Swim steeply down and to the right
+    engine.setTarget({ x: 700, y: 900 }, "swimming", { speed: 140, durationSec: 30 });
+    let state = engine.getState();
+    for (let i = 0; i < 60; i++) state = engine.step(16);
+    expect(state.pitch ?? 0).toBeGreaterThan(0.5);
+
+    // Then steeply up
+    engine.setTarget({ x: 750, y: 50 }, "swimming", { speed: 140, durationSec: 30 });
+    for (let i = 0; i < 120; i++) state = engine.step(16);
+    expect(state.pitch ?? 0).toBeLessThan(-0.5);
+    expect(Math.abs(state.pitch ?? 0)).toBeLessThanOrEqual(1.4);
+
+    // Resting levels out
+    engine.setTarget(null, "floating", { durationSec: 30 });
+    for (let i = 0; i < 200; i++) state = engine.step(16);
+    expect(Math.abs(state.pitch ?? 0)).toBeLessThan(0.05);
+  });
+});

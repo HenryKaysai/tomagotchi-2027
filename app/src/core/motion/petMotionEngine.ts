@@ -1,4 +1,6 @@
 import type { HitboxRect } from "../overlay/clickThrough.ts";
+import type { MovementMode } from "../storage/petProfile.ts";
+import { getMovementModeProfile, type MovementModeProfile } from "./movementMode.ts";
 
 export type PetMotionBehaviorState = "swimming" | "floating" | "edge_peek";
 
@@ -33,6 +35,12 @@ export interface PetMotionState {
   vy: number;
   facing: number;
   tilt: number;
+  /**
+   * Angle of the swim path above/below the horizontal (radians, + = heading down on screen),
+   * smoothed. Renderers turn the model by `facing * pitch` so it points where it is going.
+   * Optional so hand-built states (previews, tests) can leave it out.
+   */
+  pitch?: number;
   state: PetMotionBehaviorState;
   target: MotionPoint | null;
   phase: number;
@@ -46,6 +54,7 @@ export interface PetMotionEngineOptions {
   initialPosition?: MotionPoint;
   initialState?: PetMotionBehaviorState;
   initialFacing?: number;
+  movementMode?: MovementMode;
   rng?: () => number;
 }
 
@@ -65,6 +74,11 @@ const STEERING_RATE = 3.4;
 const FLOAT_DAMPING_RATE = 3.2;
 const FACING_SMOOTH_RATE = 7.5;
 const TILT_SMOOTH_RATE = 6.0;
+const PITCH_SMOOTH_RATE = 4.5;
+/** Below this speed (px/s) the pet levels out instead of pointing along its path */
+const PITCH_MIN_SPEED = 20;
+/** Never quite vertical, so the side-view model never reads as upside down */
+const PITCH_MAX_RAD = 1.4;
 const BORDER_AVOIDANCE_DISTANCE = 68;
 const BORDER_AVOIDANCE_STRENGTH = 140;
 const SWIM_ARRIVAL_RADIUS = 24;
@@ -146,11 +160,17 @@ export function computePetHitbox(
 }
 
 export class PetMotionEngine {
-  private readonly petSize: PetSize;
+  private petSize: PetSize;
   private readonly edgeMargin: number;
   private readonly rng: () => number;
 
+  private rawBounds: MotionBounds;
   private usableBounds: UsableMotionBounds;
+  private modeProfile: MovementModeProfile;
+  /** Where the user last left the pet: centre of the "still" spot, picks the "corner" */
+  private anchor: MotionPoint;
+  /** Direction of the walk around the screen border in the "edges" mode */
+  private edgeDirection = 1;
   private x: number;
   private y: number;
   private vx = 0;
@@ -158,6 +178,7 @@ export class PetMotionEngine {
   private facing: number;
   private targetFacing: number;
   private tilt = 0;
+  private pitch = 0;
   private state: PetMotionBehaviorState;
   private target: MotionPoint | null = null;
   private phase = 0;
@@ -185,6 +206,8 @@ export class PetMotionEngine {
       DEFAULT_EDGE_MARGIN,
     );
     this.rng = options.rng ?? Math.random;
+    this.rawBounds = { ...options.bounds };
+    this.modeProfile = getMovementModeProfile(options.movementMode);
     this.usableBounds = computeUsableBounds(options.bounds, this.petSize, this.edgeMargin);
 
     const center: MotionPoint = {
@@ -195,6 +218,7 @@ export class PetMotionEngine {
 
     this.x = start.x;
     this.y = start.y;
+    this.anchor = { ...start };
 
     const initialFacing = options.initialFacing ?? 1;
     this.facing = initialFacing >= 0 ? 1 : -1;
@@ -212,6 +236,7 @@ export class PetMotionEngine {
       vy: this.vy,
       facing: this.facing,
       tilt: this.tilt,
+      pitch: this.pitch,
       state: this.state,
       target: this.target ? { ...this.target } : null,
       phase: this.phase,
@@ -227,8 +252,39 @@ export class PetMotionEngine {
     return computePetHitbox({ x: this.x, y: this.y }, this.petSize);
   }
 
+  getMovementMode(): MovementMode {
+    return this.modeProfile.mode;
+  }
+
+  /** Switches how the pet roams; the current spot becomes the anchor of the new mode */
+  setMovementMode(mode: MovementMode): void {
+    const next = getMovementModeProfile(mode);
+    if (next.mode === this.modeProfile.mode) {
+      return;
+    }
+    this.modeProfile = next;
+    this.anchor = { x: this.x, y: this.y };
+    this.consecutiveSwims = 0;
+    this.enterState(this.idleState());
+  }
+
+  getPetSize(): PetSize {
+    return { ...this.petSize };
+  }
+
+  /** Resizes the pet (hitbox and the margins it keeps from the screen borders) */
+  setPetSize(size: PetSize): void {
+    this.petSize = {
+      width: sanitizePositive(size.width, this.petSize.width),
+      height: sanitizePositive(size.height, this.petSize.height),
+    };
+    this.setBounds(this.rawBounds);
+  }
+
   setBounds(bounds: MotionBounds): void {
+    this.rawBounds = { ...bounds };
     this.usableBounds = computeUsableBounds(bounds, this.petSize, this.edgeMargin);
+    this.anchor = clampPointToUsableBounds(this.anchor, this.usableBounds);
     const clampedPos = clampPointToUsableBounds({ x: this.x, y: this.y }, this.usableBounds);
     const wasClamped = clampedPos.x !== this.x || clampedPos.y !== this.y;
 
@@ -241,7 +297,7 @@ export class PetMotionEngine {
     }
 
     if (wasClamped && this.state !== "floating") {
-      this.enterState("swimming");
+      this.enterState(this.idleState());
     }
   }
 
@@ -252,16 +308,18 @@ export class PetMotionEngine {
     this.clampOutwardVelocity();
   }
 
+  /** Called when the user drops the pet: that spot becomes the anchor of the movement mode */
   resumeSwimming(position?: MotionPoint): PetMotionState {
     if (position) {
       const clamped = clampPointToUsableBounds(position, this.usableBounds);
       this.x = clamped.x;
       this.y = clamped.y;
     }
+    this.anchor = { x: this.x, y: this.y };
     this.vx = 0;
     this.vy = 0;
     this.consecutiveSwims = 0;
-    this.enterState("swimming");
+    this.enterState(this.idleState());
     return this.getState();
   }
 
@@ -340,6 +398,8 @@ export class PetMotionEngine {
       // Explicit targets (such as cursor summon) settle into floating near the destination
       // instead of immediately rolling a new autonomous swim away from the user.
       if (this.hasExplicitTarget) {
+        // The user brought the pet here (summon, treat): this becomes its new spot
+        this.anchor = { x: this.x, y: this.y };
         this.enterState("floating");
       } else {
         this.transitionAfterSwim();
@@ -379,11 +439,23 @@ export class PetMotionEngine {
   private updateFloating(dt: number): void {
     const dampAlpha = 1 - Math.exp(-FLOAT_DAMPING_RATE * dt);
     const gentleDriftY = Math.sin(this.phase * 0.85) * 4;
-    this.vx += (0 - this.vx) * dampAlpha;
-    this.vy += (gentleDriftY - this.vy) * dampAlpha;
+    let desiredVx = 0;
+    let desiredVy = gentleDriftY;
+    if (this.modeProfile.region === "anchor") {
+      // Quietinho: a soft spring keeps the pet on its spot
+      desiredVx += clamp((this.anchor.x - this.x) * 1.2, -40, 40);
+      desiredVy += clamp((this.anchor.y - this.y) * 1.2, -40, 40);
+    }
+    this.vx += (desiredVx - this.vx) * dampAlpha;
+    this.vy += (desiredVy - this.vy) * dampAlpha;
 
     if (this.stateRemainingSec <= 0) {
-      const next: PetMotionBehaviorState = this.nextRandom() < 0.78 ? "swimming" : "edge_peek";
+      if (this.modeProfile.region === "anchor") {
+        this.stateRemainingSec = this.floatDuration();
+        return;
+      }
+      const next: PetMotionBehaviorState =
+        this.modeProfile.allowEdgePeek && this.nextRandom() >= 0.78 ? "edge_peek" : "swimming";
       this.enterState(next);
     }
   }
@@ -405,7 +477,7 @@ export class PetMotionEngine {
     }
 
     if (this.stateRemainingSec <= 0) {
-      const next: PetMotionBehaviorState = this.nextRandom() < 0.7 ? "swimming" : "floating";
+      const next: PetMotionBehaviorState = this.nextRandom() < 0.7 ? this.idleState() : "floating";
       this.enterState(next);
       return;
     }
@@ -420,7 +492,9 @@ export class PetMotionEngine {
     const dirX = distance > 0.001 ? dx / distance : 0;
     const dirY = distance > 0.001 ? dy / distance : 0;
     const approachScale = distance < 52 ? clamp(distance / 52, 0.35, 1) : 1;
-    const peekSpeed = this.hasExplicitTarget ? this.desiredSpeed : EDGE_PEEK_SPEED;
+    const peekSpeed = this.hasExplicitTarget
+      ? this.desiredSpeed
+      : EDGE_PEEK_SPEED * this.modeProfile.speedScale;
 
     let desiredVx = dirX * peekSpeed * approachScale;
     let desiredVy = dirY * peekSpeed * approachScale;
@@ -432,6 +506,15 @@ export class PetMotionEngine {
     const steerAlpha = 1 - Math.exp(-STEERING_RATE * dt);
     this.vx += (desiredVx - this.vx) * steerAlpha;
     this.vy += (desiredVy - this.vy) * steerAlpha;
+  }
+
+  /** State the pet returns to on its own: "still" only floats, the others swim */
+  private idleState(): PetMotionBehaviorState {
+    return this.modeProfile.region === "anchor" ? "floating" : "swimming";
+  }
+
+  private floatDuration(): number {
+    return this.randomRange(1.4, 2.8) * this.modeProfile.floatScale;
   }
 
   private transitionAfterSwim(): void {
@@ -455,36 +538,141 @@ export class PetMotionEngine {
     }
   }
 
-  private enterState(nextState: PetMotionBehaviorState): void {
+  private enterState(requestedState: PetMotionBehaviorState): void {
+    let nextState = requestedState;
+    if (nextState === "edge_peek" && !this.modeProfile.allowEdgePeek) {
+      nextState = "floating";
+    }
+    if (nextState === "swimming" && this.modeProfile.region === "anchor") {
+      nextState = "floating";
+    }
     this.state = nextState;
     this.edgeLingering = false;
     this.activePeekSide = null;
     this.hasExplicitTarget = false;
 
     if (nextState === "swimming") {
-      this.desiredSpeed = this.randomRange(SWIM_MIN_SPEED, SWIM_MAX_SPEED);
-      this.stateRemainingSec = this.randomRange(2.4, 5.2);
+      this.desiredSpeed =
+        this.randomRange(SWIM_MIN_SPEED, SWIM_MAX_SPEED) * this.modeProfile.speedScale;
+      this.stateRemainingSec =
+        this.randomRange(2.4, 5.2) / Math.max(0.5, this.modeProfile.speedScale);
       this.target = this.pickSwimTarget();
       return;
     }
 
     if (nextState === "floating") {
       this.target = null;
-      this.stateRemainingSec = this.randomRange(1.4, 2.8);
+      this.stateRemainingSec = this.floatDuration();
       return;
     }
 
-    this.desiredSpeed = EDGE_PEEK_SPEED;
+    this.desiredSpeed = EDGE_PEEK_SPEED * this.modeProfile.speedScale;
     this.stateRemainingSec = this.randomRange(3.2, 5.4);
     this.target = this.pickEdgePeekTarget();
   }
 
   private pickSwimTarget(): MotionPoint {
+    const region = this.modeProfile.region;
+    if (region === "edges") {
+      return this.pickBorderWalkTarget();
+    }
+    if (region === "corner" || region === "anchor") {
+      return this.pickTargetInBox(this.regionBox());
+    }
+    return this.pickTargetInBox(this.usableBounds, true);
+  }
+
+  /**
+   * Box the pet may roam in the "corner" mode (around the screen corner closest to its
+   * anchor) or the "still" mode (a small area around the anchor); the full screen otherwise.
+   */
+  getRoamBox(): { minX: number; maxX: number; minY: number; maxY: number } {
+    return this.modeProfile.region === "corner" || this.modeProfile.region === "anchor"
+      ? this.regionBox()
+      : {
+          minX: this.usableBounds.minX,
+          maxX: this.usableBounds.maxX,
+          minY: this.usableBounds.minY,
+          maxY: this.usableBounds.maxY,
+        };
+  }
+
+  private regionBox(): { minX: number; maxX: number; minY: number; maxY: number } {
     const { minX, maxX, minY, maxY } = this.usableBounds;
     const spanX = maxX - minX;
     const spanY = maxY - minY;
-    const insetX = Math.min(28, spanX * 0.14);
-    const insetY = Math.min(24, spanY * 0.14);
+    if (this.modeProfile.region === "anchor") {
+      const rx = Math.min(this.petSize.width * 0.3, spanX / 2);
+      const ry = Math.min(this.petSize.height * 0.3, spanY / 2);
+      return {
+        minX: clamp(this.anchor.x - rx, minX, maxX),
+        maxX: clamp(this.anchor.x + rx, minX, maxX),
+        minY: clamp(this.anchor.y - ry, minY, maxY),
+        maxY: clamp(this.anchor.y + ry, minY, maxY),
+      };
+    }
+    const boxW = Math.min(Math.max(this.petSize.width * 2.4, 200), spanX * 0.4);
+    const boxH = Math.min(Math.max(this.petSize.height * 2.6, 170), spanY * 0.45);
+    const right = this.anchor.x >= (minX + maxX) / 2;
+    const bottom = this.anchor.y >= (minY + maxY) / 2;
+    return {
+      minX: right ? maxX - boxW : minX,
+      maxX: right ? maxX : minX + boxW,
+      minY: bottom ? maxY - boxH : minY,
+      maxY: bottom ? maxY : minY + boxH,
+    };
+  }
+
+  /** Next point along the screen border, a few hundred pixels from the current one */
+  private pickBorderWalkTarget(): MotionPoint {
+    const { minX, maxX, minY, maxY } = this.usableBounds;
+    const w = Math.max(1, maxX - minX);
+    const h = Math.max(1, maxY - minY);
+    const perimeter = 2 * (w + h);
+    // Position of the pet along the border, measured clockwise from the top-left corner
+    const toLeft = this.x - minX;
+    const toRight = maxX - this.x;
+    const toTop = this.y - minY;
+    const toBottom = maxY - this.y;
+    const nearest = Math.min(toLeft, toRight, toTop, toBottom);
+    let t: number;
+    if (nearest === toTop) {
+      t = toLeft;
+    } else if (nearest === toRight) {
+      t = w + toTop;
+    } else if (nearest === toBottom) {
+      t = w + h + toRight;
+    } else {
+      t = 2 * w + h + toBottom;
+    }
+    if (this.nextRandom() < 0.2) {
+      this.edgeDirection = -this.edgeDirection;
+    }
+    const step = Math.min(this.randomRange(160, 380), perimeter * 0.3);
+    const next = (((t + this.edgeDirection * step) % perimeter) + perimeter) % perimeter;
+    const inset = this.randomRange(0, Math.min(40, w * 0.1, h * 0.1));
+    let point: MotionPoint;
+    if (next < w) {
+      point = { x: minX + next, y: minY + inset };
+    } else if (next < w + h) {
+      point = { x: maxX - inset, y: minY + (next - w) };
+    } else if (next < 2 * w + h) {
+      point = { x: maxX - (next - w - h), y: maxY - inset };
+    } else {
+      point = { x: minX + inset, y: maxY - (next - 2 * w - h) };
+    }
+    return clampPointToUsableBounds(point, this.usableBounds);
+  }
+
+  private pickTargetInBox(
+    box: { minX: number; maxX: number; minY: number; maxY: number },
+    insetFromBorders = false,
+  ): MotionPoint {
+    const { minX, maxX, minY, maxY } = box;
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const insetX = insetFromBorders ? Math.min(28, spanX * 0.14) : 0;
+    const insetY = insetFromBorders ? Math.min(24, spanY * 0.14) : 0;
 
     const safeMinX = minX + insetX;
     const safeMaxX = maxX - insetX;
@@ -496,7 +684,10 @@ export class PetMotionEngine {
       y: this.randomRange(safeMinY, safeMaxY),
     };
 
-    const desiredMinDist = Math.min(120, Math.hypot(spanX, spanY) * 0.35);
+    // Small boxes (corner, still) need a smaller hop so a target is actually found
+    const desiredMinDist = insetFromBorders
+      ? Math.min(120, Math.hypot(spanX, spanY) * 0.35)
+      : Math.min(Math.hypot(spanX, spanY) * 0.35, SWIM_ARRIVAL_RADIUS * 3);
     for (let attempt = 0; attempt < 4; attempt++) {
       const candidate = {
         x: this.randomRange(safeMinX, safeMaxX),
@@ -515,7 +706,9 @@ export class PetMotionEngine {
     const { minX, maxX, minY, maxY } = this.usableBounds;
     const sides: readonly EdgeSide[] = ["left", "right", "top", "bottom"];
     const sideIndex = Math.floor(this.nextRandom() * sides.length) % sides.length;
-    const side = sides[sideIndex] ?? "right";
+    // Along the borders the pet peeks on the side it is already on, never across the screen
+    const side =
+      this.modeProfile.region === "edges" ? this.nearestSide() : (sides[sideIndex] ?? "right");
     this.activePeekSide = side;
 
     const insetX = Math.min(10, (maxX - minX) * 0.1);
@@ -533,8 +726,24 @@ export class PetMotionEngine {
     return { x: this.randomRange(minX + insetX, maxX - insetX), y: maxY - insetY };
   }
 
+  private nearestSide(): EdgeSide {
+    const { minX, maxX, minY, maxY } = this.usableBounds;
+    const distances: Array<[EdgeSide, number]> = [
+      ["left", this.x - minX],
+      ["right", maxX - this.x],
+      ["top", this.y - minY],
+      ["bottom", maxY - this.y],
+    ];
+    distances.sort((a, b) => a[1] - b[1]);
+    return distances[0]?.[0] ?? "bottom";
+  }
+
   private computeBorderAvoidance(ignoredSide: EdgeSide | null): MotionPoint {
     const { minX, maxX, minY, maxY } = this.usableBounds;
+    const strength = BORDER_AVOIDANCE_STRENGTH * this.modeProfile.borderAvoidanceScale;
+    if (strength <= 0) {
+      return { x: 0, y: 0 };
+    }
     let ax = 0;
     let ay = 0;
 
@@ -542,7 +751,7 @@ export class PetMotionEngine {
       const distLeft = this.x - minX;
       if (distLeft < BORDER_AVOIDANCE_DISTANCE) {
         const ratio = 1 - clamp(distLeft / BORDER_AVOIDANCE_DISTANCE, 0, 1);
-        ax += ratio * ratio * BORDER_AVOIDANCE_STRENGTH;
+        ax += ratio * ratio * strength;
       }
     }
 
@@ -550,7 +759,7 @@ export class PetMotionEngine {
       const distRight = maxX - this.x;
       if (distRight < BORDER_AVOIDANCE_DISTANCE) {
         const ratio = 1 - clamp(distRight / BORDER_AVOIDANCE_DISTANCE, 0, 1);
-        ax -= ratio * ratio * BORDER_AVOIDANCE_STRENGTH;
+        ax -= ratio * ratio * strength;
       }
     }
 
@@ -558,7 +767,7 @@ export class PetMotionEngine {
       const distTop = this.y - minY;
       if (distTop < BORDER_AVOIDANCE_DISTANCE) {
         const ratio = 1 - clamp(distTop / BORDER_AVOIDANCE_DISTANCE, 0, 1);
-        ay += ratio * ratio * BORDER_AVOIDANCE_STRENGTH;
+        ay += ratio * ratio * strength;
       }
     }
 
@@ -566,7 +775,7 @@ export class PetMotionEngine {
       const distBottom = maxY - this.y;
       if (distBottom < BORDER_AVOIDANCE_DISTANCE) {
         const ratio = 1 - clamp(distBottom / BORDER_AVOIDANCE_DISTANCE, 0, 1);
-        ay -= ratio * ratio * BORDER_AVOIDANCE_STRENGTH;
+        ay -= ratio * ratio * strength;
       }
     }
 
@@ -612,6 +821,16 @@ export class PetMotionEngine {
 
     const tiltAlpha = 1 - Math.exp(-TILT_SMOOTH_RATE * dt);
     this.tilt += (desiredTilt - this.tilt) * tiltAlpha;
+
+    // Heading pitch: the model points along its real path, up to almost vertical
+    const desiredPitch =
+      this.state === "floating" ||
+      (this.state === "edge_peek" && this.edgeLingering) ||
+      speed < PITCH_MIN_SPEED
+        ? 0
+        : clamp(Math.atan2(this.vy, Math.abs(this.vx)), -PITCH_MAX_RAD, PITCH_MAX_RAD);
+    const pitchAlpha = 1 - Math.exp(-PITCH_SMOOTH_RATE * dt);
+    this.pitch += (desiredPitch - this.pitch) * pitchAlpha;
   }
 
   private nextRandom(): number {

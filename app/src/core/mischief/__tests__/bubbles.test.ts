@@ -150,3 +150,21 @@ describe("BubbleSystem interactive bubbles", () => {
     });
   });
 });
+
+describe("BubbleSystem size preference", () => {
+  it("scales the radius of newly spawned bubbles and clamps invalid scales", () => {
+    const full = new BubbleSystem({ rng: () => 0.5 });
+    const small = new BubbleSystem({ rng: () => 0.5 });
+    small.setRadiusScale(0.35);
+
+    const [fullBubble] = full.spawn({ x: 100, y: 100 }, 1);
+    const [smallBubble] = small.spawn({ x: 100, y: 100 }, 1);
+    expect(fullBubble).toBeDefined();
+    expect(smallBubble?.radius).toBeCloseTo((fullBubble?.radius ?? 0) * 0.35, 5);
+
+    small.setRadiusScale(Number.NaN);
+    expect(small.getRadiusScale()).toBe(1);
+    small.setRadiusScale(50);
+    expect(small.getRadiusScale()).toBe(2);
+  });
+});

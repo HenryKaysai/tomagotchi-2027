@@ -1,6 +1,21 @@
-export type PetSpecies = "axolotl" | "stingray" | "jellyfish";
+export type PetSpecies =
+  | "axolotl"
+  | "stingray"
+  | "jellyfish"
+  | "frog"
+  | "fish"
+  | "pufferfish"
+  | "turtle"
+  | "octopus"
+  | "seahorse"
+  | "penguin"
+  | "otter"
+  | "whale";
 
 export type ChaosLevel = "calm" | "normal" | "mischievous";
+
+/** How the pet moves around the screen, from the most to the least intrusive */
+export type MovementMode = "explorer" | "relaxed" | "edges" | "corner" | "still";
 
 export interface PetProfile {
   species: PetSpecies;
@@ -10,6 +25,14 @@ export interface PetProfile {
   autostart: boolean;
   displayTarget?: string;
   alwaysOnTop?: boolean;
+  /** Size of the screen bubbles, in percent of the original size */
+  bubbleSizePercent?: number;
+  /** Opacity of the screen bubbles, in percent */
+  bubbleOpacityPercent?: number;
+  /** How the pet roams the screen */
+  movementMode?: MovementMode;
+  /** Size of the pet model, in percent of the original size */
+  petSizePercent?: number;
   version: number;
 }
 
@@ -23,8 +46,55 @@ export const MAX_TEXT_FIELD_LENGTH = 32;
 export const MAX_DISPLAY_TARGET_LENGTH = 64;
 export const DEFAULT_DISPLAY_TARGET = "all";
 export const DEFAULT_ALWAYS_ON_TOP = true;
+export const MIN_BUBBLE_SIZE_PERCENT = 20;
+export const MAX_BUBBLE_SIZE_PERCENT = 100;
+export const DEFAULT_BUBBLE_SIZE_PERCENT = 35;
+export const MIN_BUBBLE_OPACITY_PERCENT = 0;
+export const MAX_BUBBLE_OPACITY_PERCENT = 100;
+export const DEFAULT_BUBBLE_OPACITY_PERCENT = 20;
+export const MIN_PET_SIZE_PERCENT = 50;
+export const MAX_PET_SIZE_PERCENT = 200;
+export const DEFAULT_PET_SIZE_PERCENT = 100;
+export const DEFAULT_MOVEMENT_MODE: MovementMode = "explorer";
+export const MOVEMENT_MODES: readonly MovementMode[] = Object.freeze([
+  "explorer",
+  "relaxed",
+  "edges",
+  "corner",
+  "still",
+]);
 
-const VALID_SPECIES: ReadonlySet<string> = new Set(["axolotl", "stingray", "jellyfish"]);
+export function isMovementMode(value: unknown): value is MovementMode {
+  return typeof value === "string" && (MOVEMENT_MODES as readonly string[]).includes(value);
+}
+
+/** Clamps a bubble percentage to an integer inside [min, max]; non-numbers fall back */
+export function normalizeBubblePercent(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+const VALID_SPECIES: ReadonlySet<string> = new Set([
+  "axolotl",
+  "stingray",
+  "jellyfish",
+  "frog",
+  "fish",
+  "pufferfish",
+  "turtle",
+  "octopus",
+  "seahorse",
+  "penguin",
+  "otter",
+  "whale",
+]);
 const VALID_CHAOS_LEVELS: ReadonlySet<string> = new Set(["calm", "normal", "mischievous"]);
 
 const SPECIES_PROFILE_DEFAULTS: Readonly<
@@ -33,6 +103,15 @@ const SPECIES_PROFILE_DEFAULTS: Readonly<
   axolotl: { name: "Axolote", colorVariant: "pink" },
   stingray: { name: "Arraia", colorVariant: "ocean" },
   jellyfish: { name: "Água-viva", colorVariant: "bioluminescent" },
+  frog: { name: "Perereco", colorVariant: "leaf" },
+  fish: { name: "Beto", colorVariant: "royal" },
+  pufferfish: { name: "Bolota", colorVariant: "sand" },
+  turtle: { name: "Tuca", colorVariant: "green" },
+  octopus: { name: "Polvilho", colorVariant: "coral" },
+  seahorse: { name: "Pipoca", colorVariant: "yellow" },
+  penguin: { name: "Picolé", colorVariant: "classic" },
+  otter: { name: "Tita", colorVariant: "river" },
+  whale: { name: "Jubinha", colorVariant: "blue" },
 });
 
 export function getDefaultNameForSpecies(species: PetSpecies): string {
@@ -66,6 +145,10 @@ export const DEFAULT_PET_PROFILE: Readonly<PetProfile> = Object.freeze({
   autostart: false,
   displayTarget: DEFAULT_DISPLAY_TARGET,
   alwaysOnTop: DEFAULT_ALWAYS_ON_TOP,
+  bubbleSizePercent: DEFAULT_BUBBLE_SIZE_PERCENT,
+  bubbleOpacityPercent: DEFAULT_BUBBLE_OPACITY_PERCENT,
+  movementMode: DEFAULT_MOVEMENT_MODE,
+  petSizePercent: DEFAULT_PET_SIZE_PERCENT,
   version: CURRENT_PROFILE_VERSION,
 });
 
@@ -158,6 +241,44 @@ export function validatePetProfile(raw: unknown): ProfileValidationResult {
     }
   }
 
+  const readBubblePercent = (value: unknown, min: number, max: number, fallback: number) => {
+    if (value === undefined) {
+      return fallback;
+    }
+    const normalized = normalizeBubblePercent(value, min, max, fallback);
+    if (normalized !== value) {
+      recovered = true;
+    }
+    return normalized;
+  };
+  const bubbleSizePercent = readBubblePercent(
+    raw.bubbleSizePercent,
+    MIN_BUBBLE_SIZE_PERCENT,
+    MAX_BUBBLE_SIZE_PERCENT,
+    DEFAULT_BUBBLE_SIZE_PERCENT,
+  );
+  const bubbleOpacityPercent = readBubblePercent(
+    raw.bubbleOpacityPercent,
+    MIN_BUBBLE_OPACITY_PERCENT,
+    MAX_BUBBLE_OPACITY_PERCENT,
+    DEFAULT_BUBBLE_OPACITY_PERCENT,
+  );
+  const petSizePercent = readBubblePercent(
+    raw.petSizePercent,
+    MIN_PET_SIZE_PERCENT,
+    MAX_PET_SIZE_PERCENT,
+    DEFAULT_PET_SIZE_PERCENT,
+  );
+
+  let movementMode = DEFAULT_MOVEMENT_MODE;
+  if (raw.movementMode !== undefined) {
+    if (isMovementMode(raw.movementMode)) {
+      movementMode = raw.movementMode;
+    } else {
+      recovered = true;
+    }
+  }
+
   let version = CURRENT_PROFILE_VERSION;
   if (typeof raw.version === "number" && Number.isInteger(raw.version) && raw.version >= 1) {
     version = raw.version;
@@ -174,6 +295,10 @@ export function validatePetProfile(raw: unknown): ProfileValidationResult {
       autostart,
       displayTarget,
       alwaysOnTop,
+      bubbleSizePercent,
+      bubbleOpacityPercent,
+      movementMode,
+      petSizePercent,
       version,
     },
     recovered,

@@ -20,12 +20,61 @@ const fn default_always_on_top() -> bool {
     true
 }
 
+pub const MIN_BUBBLE_SIZE_PERCENT: u8 = 20;
+pub const MAX_BUBBLE_SIZE_PERCENT: u8 = 100;
+pub const DEFAULT_BUBBLE_SIZE_PERCENT: u8 = 35;
+pub const MIN_BUBBLE_OPACITY_PERCENT: u8 = 0;
+pub const MAX_BUBBLE_OPACITY_PERCENT: u8 = 100;
+pub const DEFAULT_BUBBLE_OPACITY_PERCENT: u8 = 20;
+
+const fn default_bubble_size_percent() -> u8 {
+    DEFAULT_BUBBLE_SIZE_PERCENT
+}
+
+const fn default_bubble_opacity_percent() -> u8 {
+    DEFAULT_BUBBLE_OPACITY_PERCENT
+}
+
+pub const MIN_PET_SIZE_PERCENT: u8 = 50;
+pub const MAX_PET_SIZE_PERCENT: u8 = 200;
+pub const DEFAULT_PET_SIZE_PERCENT: u8 = 100;
+
+const fn default_pet_size_percent() -> u8 {
+    DEFAULT_PET_SIZE_PERCENT
+}
+
+/// Reads an optional percentage (bubbles, pet size): missing keeps the default, out of range
+/// is clamped, anything that is not a number falls back to the default. Returns (value, recovered).
+fn read_percent(raw: Option<&Value>, min: u8, max: u8, fallback: u8) -> (u8, bool) {
+    let Some(raw) = raw else {
+        return (fallback, false);
+    };
+    let Some(number) = raw.as_f64().filter(|n| n.is_finite()) else {
+        return (fallback, true);
+    };
+    let rounded = number.round().clamp(f64::from(min), f64::from(max));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let value = rounded as u8;
+    #[allow(clippy::float_cmp)]
+    let changed = rounded != number;
+    (value, changed)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PetSpecies {
     Axolotl,
     Stingray,
     Jellyfish,
+    Frog,
+    Fish,
+    Pufferfish,
+    Turtle,
+    Octopus,
+    Seahorse,
+    Penguin,
+    Otter,
+    Whale,
 }
 
 impl Default for PetSpecies {
@@ -40,6 +89,15 @@ impl PetSpecies {
             "axolotl" => Some(Self::Axolotl),
             "stingray" => Some(Self::Stingray),
             "jellyfish" => Some(Self::Jellyfish),
+            "frog" => Some(Self::Frog),
+            "fish" => Some(Self::Fish),
+            "pufferfish" => Some(Self::Pufferfish),
+            "turtle" => Some(Self::Turtle),
+            "octopus" => Some(Self::Octopus),
+            "seahorse" => Some(Self::Seahorse),
+            "penguin" => Some(Self::Penguin),
+            "otter" => Some(Self::Otter),
+            "whale" => Some(Self::Whale),
             _ => None,
         }
     }
@@ -50,6 +108,15 @@ impl PetSpecies {
             Self::Axolotl => "Axolote",
             Self::Stingray => "Arraia",
             Self::Jellyfish => "Água-viva",
+            Self::Frog => "Perereco",
+            Self::Fish => "Beto",
+            Self::Pufferfish => "Bolota",
+            Self::Turtle => "Tuca",
+            Self::Octopus => "Polvilho",
+            Self::Seahorse => "Pipoca",
+            Self::Penguin => "Picolé",
+            Self::Otter => "Tita",
+            Self::Whale => "Jubinha",
         }
     }
 
@@ -59,6 +126,15 @@ impl PetSpecies {
             Self::Axolotl => "pink",
             Self::Stingray => "ocean",
             Self::Jellyfish => "bioluminescent",
+            Self::Frog => "leaf",
+            Self::Fish => "royal",
+            Self::Pufferfish => "sand",
+            Self::Turtle => "green",
+            Self::Octopus => "coral",
+            Self::Seahorse => "yellow",
+            Self::Penguin => "classic",
+            Self::Otter => "river",
+            Self::Whale => "blue",
         }
     }
 }
@@ -88,6 +164,31 @@ impl ChaosLevel {
     }
 }
 
+/// How the pet moves around the screen, from the most to the least intrusive
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MovementMode {
+    #[default]
+    Explorer,
+    Relaxed,
+    Edges,
+    Corner,
+    Still,
+}
+
+impl MovementMode {
+    fn from_str_checked(value: &str) -> Option<Self> {
+        match value {
+            "explorer" => Some(Self::Explorer),
+            "relaxed" => Some(Self::Relaxed),
+            "edges" => Some(Self::Edges),
+            "corner" => Some(Self::Corner),
+            "still" => Some(Self::Still),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PetProfile {
@@ -100,6 +201,14 @@ pub struct PetProfile {
     pub display_target: String,
     #[serde(default = "default_always_on_top")]
     pub always_on_top: bool,
+    #[serde(default = "default_bubble_size_percent")]
+    pub bubble_size_percent: u8,
+    #[serde(default = "default_bubble_opacity_percent")]
+    pub bubble_opacity_percent: u8,
+    #[serde(default)]
+    pub movement_mode: MovementMode,
+    #[serde(default = "default_pet_size_percent")]
+    pub pet_size_percent: u8,
     pub version: u32,
 }
 
@@ -113,6 +222,10 @@ impl Default for PetProfile {
             autostart: false,
             display_target: default_display_target(),
             always_on_top: default_always_on_top(),
+            bubble_size_percent: default_bubble_size_percent(),
+            bubble_opacity_percent: default_bubble_opacity_percent(),
+            movement_mode: MovementMode::default(),
+            pet_size_percent: default_pet_size_percent(),
             version: CURRENT_PROFILE_VERSION,
         }
     }
@@ -237,6 +350,39 @@ pub fn validate_profile_value(value: &Value) -> ProfileLoadResult {
         },
     };
 
+    let (bubble_size_percent, size_recovered) = read_percent(
+        obj.get("bubbleSizePercent"),
+        MIN_BUBBLE_SIZE_PERCENT,
+        MAX_BUBBLE_SIZE_PERCENT,
+        DEFAULT_BUBBLE_SIZE_PERCENT,
+    );
+    let (bubble_opacity_percent, opacity_recovered) = read_percent(
+        obj.get("bubbleOpacityPercent"),
+        MIN_BUBBLE_OPACITY_PERCENT,
+        MAX_BUBBLE_OPACITY_PERCENT,
+        DEFAULT_BUBBLE_OPACITY_PERCENT,
+    );
+    recovered |= size_recovered || opacity_recovered;
+
+    let movement_mode = match obj.get("movementMode") {
+        None => MovementMode::default(),
+        Some(raw) => raw
+            .as_str()
+            .and_then(MovementMode::from_str_checked)
+            .unwrap_or_else(|| {
+                recovered = true;
+                MovementMode::default()
+            }),
+    };
+
+    let (pet_size_percent, pet_size_recovered) = read_percent(
+        obj.get("petSizePercent"),
+        MIN_PET_SIZE_PERCENT,
+        MAX_PET_SIZE_PERCENT,
+        DEFAULT_PET_SIZE_PERCENT,
+    );
+    recovered |= pet_size_recovered;
+
     let version = match obj.get("version").and_then(Value::as_u64) {
         Some(v) if (1..=u64::from(u32::MAX)).contains(&v) => {
             #[allow(clippy::cast_possible_truncation)]
@@ -259,6 +405,10 @@ pub fn validate_profile_value(value: &Value) -> ProfileLoadResult {
             autostart,
             display_target,
             always_on_top,
+            bubble_size_percent,
+            bubble_opacity_percent,
+            movement_mode,
+            pet_size_percent,
             version,
         },
         recovered,
@@ -412,6 +562,10 @@ mod tests {
             autostart: true,
             display_target: "HDMI-A-1".to_string(),
             always_on_top: false,
+            bubble_size_percent: 60,
+            bubble_opacity_percent: 45,
+            movement_mode: MovementMode::Corner,
+            pet_size_percent: 140,
             version: 1,
         };
 
@@ -483,7 +637,97 @@ mod tests {
         assert_eq!(jellyfish.profile.species, PetSpecies::Jellyfish);
         assert_eq!(jellyfish.profile.color_variant, "bioluminescent");
         assert_eq!(jellyfish.profile.name, "Água-viva");
+
+        let raw_frog = r#"{
+            "species": "frog",
+            "colorVariant": "",
+            "name": "",
+            "chaosLevel": "normal",
+            "autostart": false,
+            "version": 1
+        }"#;
+        let frog = parse_or_recover_profile(raw_frog);
+        assert!(frog.recovered);
+        assert_eq!(frog.profile.species, PetSpecies::Frog);
+        assert_eq!(frog.profile.color_variant, "leaf");
+        assert_eq!(frog.profile.name, "Perereco");
     }
+
+    #[test]
+    fn newer_species_parse_with_default_name_and_color() {
+        let cases = [
+            ("fish", PetSpecies::Fish, "Beto", "royal"),
+            ("pufferfish", PetSpecies::Pufferfish, "Bolota", "sand"),
+            ("turtle", PetSpecies::Turtle, "Tuca", "green"),
+            ("octopus", PetSpecies::Octopus, "Polvilho", "coral"),
+            ("seahorse", PetSpecies::Seahorse, "Pipoca", "yellow"),
+            ("penguin", PetSpecies::Penguin, "Picolé", "classic"),
+            ("otter", PetSpecies::Otter, "Tita", "river"),
+            ("whale", PetSpecies::Whale, "Jubinha", "blue"),
+        ];
+        for (id, species, name, color) in cases {
+            assert_eq!(PetSpecies::from_str_checked(id), Some(species));
+            let raw = format!(
+                r#"{{"species":"{id}","colorVariant":"","name":"","chaosLevel":"normal","autostart":false,"version":1}}"#
+            );
+            let parsed = parse_or_recover_profile(&raw);
+            assert_eq!(parsed.profile.species, species);
+            assert_eq!(parsed.profile.name, name);
+            assert_eq!(parsed.profile.color_variant, color);
+        }
+    }
+
+    #[test]
+    fn bubble_preferences_default_small_and_faint_and_clamp_out_of_range() {
+        let missing = parse_or_recover_profile(
+            r#"{"species":"axolotl","colorVariant":"pink","name":"Axolote","chaosLevel":"normal","autostart":false,"version":1}"#,
+        );
+        assert!(!missing.recovered);
+        assert_eq!(missing.profile.bubble_size_percent, 35);
+        assert_eq!(missing.profile.bubble_opacity_percent, 20);
+
+        let custom = parse_or_recover_profile(
+            r#"{"species":"axolotl","colorVariant":"pink","name":"Axolote","chaosLevel":"normal","autostart":false,"bubbleSizePercent":80,"bubbleOpacityPercent":0,"version":1}"#,
+        );
+        assert!(!custom.recovered);
+        assert_eq!(custom.profile.bubble_size_percent, 80);
+        assert_eq!(custom.profile.bubble_opacity_percent, 0);
+
+        let invalid = parse_or_recover_profile(
+            r#"{"species":"axolotl","colorVariant":"pink","name":"Axolote","chaosLevel":"normal","autostart":false,"bubbleSizePercent":5,"bubbleOpacityPercent":"muito","version":1}"#,
+        );
+        assert!(invalid.recovered);
+        assert_eq!(invalid.profile.bubble_size_percent, 20);
+        assert_eq!(invalid.profile.bubble_opacity_percent, 20);
+    }
+    #[test]
+    fn movement_mode_and_pet_size_default_and_recover_invalid_values() {
+        let missing = parse_or_recover_profile(
+            r#"{"species":"frog","colorVariant":"leaf","name":"Perereco","chaosLevel":"normal","autostart":false,"version":1}"#,
+        );
+        assert!(!missing.recovered);
+        assert_eq!(missing.profile.movement_mode, MovementMode::Explorer);
+        assert_eq!(missing.profile.pet_size_percent, 100);
+
+        let custom = parse_or_recover_profile(
+            r#"{"species":"frog","colorVariant":"leaf","name":"Perereco","chaosLevel":"normal","autostart":false,"movementMode":"still","petSizePercent":150,"version":1}"#,
+        );
+        assert!(!custom.recovered);
+        assert_eq!(custom.profile.movement_mode, MovementMode::Still);
+        assert_eq!(custom.profile.pet_size_percent, 150);
+
+        let invalid = parse_or_recover_profile(
+            r#"{"species":"frog","colorVariant":"leaf","name":"Perereco","chaosLevel":"normal","autostart":false,"movementMode":"teleport","petSizePercent":900,"version":1}"#,
+        );
+        assert!(invalid.recovered);
+        assert_eq!(invalid.profile.movement_mode, MovementMode::Explorer);
+        assert_eq!(invalid.profile.pet_size_percent, 200);
+
+        let json = serde_json::to_string(&custom.profile).expect("serialize profile");
+        assert!(json.contains("\"movementMode\":\"still\""));
+        assert!(json.contains("\"petSizePercent\":150"));
+    }
+
 
     #[test]
     fn initializes_missing_file_and_recovers_corrupt_file_on_disk() {
