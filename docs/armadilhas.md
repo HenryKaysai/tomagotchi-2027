@@ -6,3 +6,4 @@
 
 ## app
 - Quando bandeja e frontend sincronizam preferências em disco, concentre a gravação em um único comando IPC por alteração e serialize o acesso ao arquivo de perfil no backend.
+- No Windows, nunca crie janela (`WebviewWindowBuilder::build`) em comando Tauri síncrono nem direto em evento de menu ou bandeja: trava a thread principal. Use comando `async` ou uma thread separada.
