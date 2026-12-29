@@ -109,8 +109,9 @@ fn set_autostart_enabled(app: AppHandle, enabled: bool) -> AutostartUpdateResult
     apply_autostart_preference(&backend, enabled)
 }
 
+// Must stay async: on Windows, building a webview window in a synchronous command deadlocks the main thread.
 #[tauri::command]
-fn open_settings_window(app: AppHandle) -> Result<(), String> {
+async fn open_settings_window(app: AppHandle) -> Result<(), String> {
     open_or_focus_settings_window(&app)
 }
 

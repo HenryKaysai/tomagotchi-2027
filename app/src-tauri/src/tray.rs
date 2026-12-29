@@ -325,7 +325,11 @@ fn handle_tray_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
             let _ = apply_chaos_level(app, level, true);
         }
         TrayAction::OpenSettings => {
-            let _ = crate::settings_window::open_or_focus_settings_window(app);
+            // On Windows, building a webview window inside a menu event handler deadlocks the main thread.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = crate::settings_window::open_or_focus_settings_window(&app);
+            });
         }
         TrayAction::Quit => {
             persist_state_on_quit(app);
